@@ -31,7 +31,7 @@ if have mariadbd && have mariadb-install-db && have mariadb && id mysql >/dev/nu
     inside <<SH
 mariadb-install-db --datadir=$D --user=mysql --skip-test-db >/dev/null 2>&1
 mariadbd --user=mysql --datadir=$D --socket=$D/s.sock --pid-file=$D/pid --port=3307 --bind-address=127.0.0.1 \
-    --log-error=$D/error.log --log-warnings=2 --skip-name-resolve >/dev/null 2>&1 &
+    --log-error=$D/error.log --log-warnings=2 --skip-name-resolve >$D/start.log 2>&1 &
 PID=\$!
 for i in 1 2 3 4 5 6 7 8 9 10 11 12 13 14 15; do [ -S $D/s.sock ] && break; sleep 1; done
 mariadb --socket=$D/s.sock -e "CREATE USER 'app'@'%' IDENTIFIED BY 'right-password'" >/dev/null 2>&1
@@ -44,7 +44,9 @@ mariadb -h 127.0.0.1 -P 3307 --protocol=tcp -u "nopass'@'8.8.8.8" -e 'select 1' 
 sleep 1
 kill \$PID; wait \$PID 2>/dev/null
 SH
-    grep "Access denied" "$D/error.log" > "$WORK/logs/mariadb.log" 2>/dev/null
+    grep "Access denied" "$D/error.log" > "$WORK/logs/mariadb.log" 2>/dev/null || {
+        echo "mariadb ($(mariadbd --version 2>/dev/null)) logged no 'Access denied' line; its own output and log:"
+        tail -20 "$D/start.log" "$D/error.log" 2>/dev/null | sed 's/^/     | /'; }
 else
     echo "skip mariadb (not installed)"
 fi
@@ -145,8 +147,8 @@ import sys
 for user in sys.argv[1:]:
     try:
         c = imaplib.IMAP4("127.0.0.1", 1143)
-        try:
-            c.login(user, "wrong")
+        try:  # AUTHENTICATE PLAIN carries any name; some Dovecot versions refuse LOGIN arguments with ")" or ">"
+            c.authenticate("PLAIN", lambda _, u=user: b"\0" + u.encode() + b"\0wrong")
         except Exception:
             pass
         c.logout()

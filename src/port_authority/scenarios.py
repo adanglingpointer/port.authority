@@ -170,10 +170,10 @@ PACKS: Dict[str, Pack] = {p.name: p for p in [
          ["/var/log/mail.log", "/var/log/maillog", "/var/log/exim4/mainlog", "/var/log/exim/main.log"], [
         _s("mail", "smtp-auth", _syslog(r"\S*smtpd") + r'warning: [\w.-]+\[' + IP + r'\]: SASL \S+ authentication failed',
            5, 600, 90, "SMTP AUTH brute force (Postfix)", "SASL"),
-        # exim: "... authenticator failed for [rdns ](helo) [address]: 535 ...". The HELO name is the client's
-        # (and "[8.8.8.8]" is a valid one), so the address is the bracket that the reply code follows.
+        # exim: "... authenticator failed for [H=][rdns ](helo) [address]: 535 ..." (4.99 adds "H="). The HELO
+        # name is the client's (and "[8.8.8.8]" is a valid one), so the address is the bracket that the reply code follows.
         _s("mail", "exim-auth", r'^(?:' + _TS + r' ' + _TAGGED + r')?(?:\d{4}-\d\d-\d\d \d\d:\d\d:\d\d(?:\.\d+)?'
-           r'(?: [+-]\d{4})? )?(?:\[\d+\] )?[\w-]+ authenticator failed for (?:[\w.-]+ )?(?:\(\S*\) )?\[' + IP
+           r'(?: [+-]\d{4})? )?(?:\[\d+\] )?[\w-]+ authenticator failed for (?:H=)?(?:[\w.-]+ )?(?:\(\S*\) )?\[' + IP
            + r'\](?::\d+)?(?: I=\[[0-9a-fA-F:.]+\](?::\d+)?)?: \d{3} ', 5, 600, 90,
            "SMTP AUTH brute force (Exim)", "authenticator failed"),
         # dovecot: "user=<what the client sent>, method=..., rip=<address>, lip=...": the last rip= of the line
@@ -184,11 +184,12 @@ PACKS: Dict[str, Pack] = {p.name: p for p in [
         # writes lines that END with the name ("... disallowed by auth_username_chars: 0x2c (username: <name>)"),
         # so neither "the first" nor "the last" address of the line will do. Only this exact shape counts: a
         # name without commas or brackets, the address, the session id, the reason, and the end of the line.
-        _s("mail", "dovecot-passdb", r'^' + _TS + r' (?:' + _TAGGED + r')?auth(?:-worker)?(?:\(\d+\))?: '
-           # 2.3: "passwd-file(<name>,<address>,<session>): ..."; 2.4: "auth(<name>,<address>,sasl:plain)<session>:
-           # passwd-file: ..." (auth-worker adds "<pid>" and ": request [n]")
+        # 2.3: "auth: passwd-file(<name>,<address>,<session>): ..."; 2.4 starts with its own prefix and puts the
+        # level after it: "auth(<name>,<address>,sasl:plain)<session>: Info: passwd-file: ..." (auth-worker adds
+        # "<pid>" and ": request [n]"; through syslog the "Info: " is left out).
+        _s("mail", "dovecot-passdb", r'^' + _TS + r' (?:' + _TAGGED + r')?(?:auth(?:-worker)?(?:\(\d+\))?: )?'
            r'(?:Info: |Debug: )?[\w-]+\([^,()<>]*,' + IP + r'(?:(?:,<[\w+/=-]*>)?\)|(?:,sasl:[\w-]+)?(?:,master)?\)(?:<\d+>)?'
-           r'(?:<[\w+/=-]*>)?(?:: request \[\d+\])?: [\w-]+): (?:unknown user|[Pp]assword mismatch|'
+           r'(?:<[\w+/=-]*>)?(?:: request \[\d+\])?: (?:Info: |Debug: )?[\w-]+): (?:unknown user|[Pp]assword mismatch|'
            r'pam_authenticate\(\) failed: [\w ]{0,80})(?: \(SHA1 of given password: [0-9a-f]+\))?\s*$',
            8, 600, 85, "IMAP/POP3 password guessing (Dovecot)", "auth"),
     ], ["postfix", "postfix@-", "dovecot", "exim4", "exim"]),

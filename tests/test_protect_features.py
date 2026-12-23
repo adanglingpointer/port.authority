@@ -576,13 +576,20 @@ def test_dovecot_24_password_lines():
     good = ["Dec 23 22:49:10 auth: Info: auth(bob,203.0.113.7,sasl:plain)<AbC+/=>: passwd-file: Password mismatch",
             "Dec 23 22:49:10 auth-worker(123): Info: auth-worker(x,203.0.113.7,sasl:login)<123><Ab>: request [4]: pam: "
             "unknown user",
-            "Dec 23 22:49:10 auth: Info: auth(?,203.0.113.7,sasl:plain,master)<Ab>: passwd-file: unknown user"]
+            "Dec 23 22:49:10 auth: Info: auth(?,203.0.113.7,sasl:plain,master)<Ab>: passwd-file: unknown user",
+            # as Dovecot 2.4.2 really writes it to log_path
+            "Dec 23 23:34:47 auth(bob,203.0.113.7,sasl:plain)<xYoPiVVj4Ix/AAAB>: Info: passwd-file: Password mismatch",
+            "Dec 23 23:34:47 mx dovecot: auth(bob,203.0.113.7,sasl:plain)<xYoPiVVj4Ix/AAAB>: passwd-file: Password mismatch"]
     for line in good:
         m = sc.compiled.search(line)
         assert m and _address(sc, m) == "203.0.113.7", line
     crafted = ["Dec 23 22:49:10 auth: Info: auth(x,8.8.8.8): unknown user,203.0.113.7,sasl:plain)<A>: passwd-file: x",
                "Dec 23 22:49:10 auth: Info: auth(x,8.8.8.8,sasl:plain)<A>: passwd-file: unknown user (203.0.113.7)",
-               "Dec 23 22:49:10 auth: Info: auth(x,8.8.8.8,<,203.0.113.7,sasl:plain)<A>: passwd-file: unknown user"]
+               "Dec 23 22:49:10 auth: Info: auth(x,8.8.8.8,<,203.0.113.7,sasl:plain)<A>: passwd-file: unknown user",
+               # Dovecot 2.4.2, real lines for the crafted names
+               "Dec 23 23:34:55 auth(x,8.8.8.8,<,203.0.113.7,sasl:plain)<cJ3IiVVjzIV/AAAB>: Info: passwd-file: unknown user",
+               "Dec 23 23:34:41 auth(?,203.0.113.7,sasl:plain)<6OPwiFVj3ox/AAAB>: Info: Username character disallowed by "
+               "auth_username_chars: 0x2c (username: x,8.8.8.8,<)"]
     for line in crafted:
         m = sc.compiled.search(line)
         assert m is None or _address(sc, m) not in ("8.8.8.8",), line

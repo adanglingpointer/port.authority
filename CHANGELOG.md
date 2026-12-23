@@ -28,6 +28,7 @@ mode.
 - OpenSSH 9.8+ "drop connection ... penalty" lines count as SSH failures (sshd's own PerSourcePenalties)
 - Kubernetes DaemonSet has a readiness probe: a pod is ready once the daemon answers
 - Dovecot 2.4 log lines: "Login aborted ... (auth_failed)" and "auth(<name>,<address>,sasl:...)<session>: <passdb>:"
+- Exim 4.99 "authenticator failed for H=(helo) [address]" lines (the "H=" is new)
 
 ### Changed
 - Retrained payload model: ordinary page requests flagged on old logs fell from 12.7% to 4.1%
@@ -36,6 +37,7 @@ mode.
 - Let's Encrypt (ACME) validation requests are never scored by the model, so certificate renewals cannot be blocked
 - The eBPF agent stops retrying with one warning when the kernel refuses it (no endless error loop)
 - Forensic snapshots work on hosts without `ps` (the process list is read from /proc)
+- Shipped Wazuh rules load in Wazuh 4.9 (`<action>` instead of a `<field>` on a static field)
 - IPv4-mapped addresses are written `::ffff:1.2.3.4` on every Python version in investigation queries
 
 ### Added (initial)
