@@ -518,6 +518,11 @@ def test_feature_off_error_is_a_clean_answer(daemon):
     assert not r["ok"] and r["error"] == "DNS monitoring is not enabled on this host"
 
 
+# Wazuh decodes these into static fields; a rule must use their own options (<srcip>, <action>, ...)
+WAZUH_STATIC_FIELDS = {"srcip", "dstip", "srcport", "dstport", "protocol", "action", "id", "url", "data", "extra_data",
+                       "status", "system_name", "srcuser", "dstuser"}
+
+
 def _wazuh_rules():
     rules = (ROOT / "packaging" / "wazuh" / "port-authority_rules.xml").read_text()
     doc = xml.dom.minidom.parseString(f"<root>{rules}</root>")
@@ -525,6 +530,9 @@ def _wazuh_rules():
     for r in doc.getElementsByTagName("rule"):
         parents = [n.firstChild.data for n in r.getElementsByTagName("if_sid")]
         fields = [(f.getAttribute("name"), f.firstChild.data) for f in r.getElementsByTagName("field")]
+        assert not {name for name, _ in fields} & WAZUH_STATIC_FIELDS, fields  # Wazuh refuses the whole file
+        # static fields have options of their own: <action>, not <field name="action">
+        fields += [(tag, f.firstChild.data) for tag in ("action",) for f in r.getElementsByTagName(tag)]
         out.append({"id": int(r.getAttribute("id")), "level": int(r.getAttribute("level")),
                     "parent": int(parents[0]) if parents else None, "fields": fields,
                     "description": r.getElementsByTagName("description")[0].firstChild.data})
