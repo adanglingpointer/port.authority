@@ -61,7 +61,7 @@ jobs:
           name="port-authority-${GITHUB_REF_NAME#v}"
           git archive --format=tar.gz --prefix="$name/" -o "dist/$name-full.tar.gz" "$GITHUB_REF_NAME"
           (cd dist && sha256sum ./*.tar.gz ./*.whl ./*.deb ./*.rpm ./*.apk ./*.pkg.tar.zst ./pa-ebpf-* > SHA256SUMS)
-      - uses: softprops/action-gh-release@v2
+      - uses: softprops/action-gh-release@v3
         with:
           generate_release_notes: true
           files: |
