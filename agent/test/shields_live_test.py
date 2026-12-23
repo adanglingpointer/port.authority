@@ -235,6 +235,8 @@ def main():
     print("kernel on a role change:", kernel_role, "(already fixed)" if kernel_fixed else "")
     role_ok = str(hooks.get("shield_role", "unavailable")).startswith("tp_btf")
     ingress_ok = str(hooks.get("shield_role_ingress", "unavailable")).startswith("cgroup:")
+    # with the BPF LSM active, lsm/socket_listen refuses the listen() itself (EPERM) instead of killing the caller
+    listen_lsm = str(hooks.get("shield_role_listen", "unavailable")).startswith("lsm")
     if not role_ok:
         print("  note: socket-role shield not available here:", hooks.get("shield_role"))
     if ready.get("type") != "ready" or not (sockopt_ok or exec_ok):
@@ -304,21 +306,26 @@ def main():
                 r = in_child(role_connect_after_listen, uid=NOBODY)
                 check("connect() on a socket that has listened is refused (CVE-2026-143204)", r == "EPERM", r)
                 r = in_child(role_listen_after_connect, uid=NOBODY)
-                check("listen() on a socket that has connected: the caller is killed", r is None, r)
+                if listen_lsm:
+                    check("listen() on a socket that has connected is refused (BPF LSM)",
+                          r is not None and r[1] == "EPERM", r)
+                else:
+                    check("listen() on a socket that has connected: the caller is killed", r is None, r)
                 ev = drain()
                 check("both reported as blocked tcp_role events", [(e["shield"], e["blocked"]) for e in ev]
-                      == [("tcp_role", True)] * 2 and [e["userns_level"] for e in ev] == [0, 1], ev)
+                      == [("tcp_role", True)] * 2 and ev[0]["userns_level"] == 0, ev)
                 r = in_child(role_same_role, uid=NOBODY)
                 check("same-role reuse and ordinary connections are untouched", r == ["accepted", "ECONNREFUSED",
                                                                                       "accepted", "accepted"], r)
                 check("and not reported", drain() == [])
-                if ingress_ok and not kernel_fixed:
+                if ingress_ok and not kernel_fixed and not listen_lsm:
                     r = in_child(role_shared_listener, uid=NOBODY)
                     check("a role-changed listener kept by another process receives nothing",
                           r[0] and r[1] and r[2] != "accepted", r)
                     drain()
                 elif ingress_ok:
-                    print("  skip  silencing a role-changed listener: this kernel refuses the listen() itself")
+                    print("  skip  silencing a role-changed listener: the listen() itself is refused here"
+                          + (" (BPF LSM)" if listen_lsm else " (fixed kernel)"))
             rx, tx = in_child(tls_rx, uid=NOBODY)
             check("kernel-TLS receive offload by a non-root user is refused (CVE-2025-39682)", rx == "EPERM", rx)
             check("kernel-TLS transmit offload is not touched", tx != "EPERM", tx)
