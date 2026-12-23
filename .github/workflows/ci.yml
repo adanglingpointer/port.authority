@@ -251,6 +251,7 @@ jobs:
           ! kubectl -n port-authority logs ds/port-authority | grep -E "Traceback|Read-only file system"
       - name: The example PortAuthorityPolicy is accepted by the API server and seen by the daemon
         run: |
+          kubectl create namespace shop --dry-run=client -o yaml | kubectl apply -f -   # the example's namespace
           kubectl apply -f deploy/kubernetes/policy.example.yaml
           sleep 20
           kubectl -n port-authority exec ds/port-authority -- port-authority k8s-policies

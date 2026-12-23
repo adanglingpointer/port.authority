@@ -14,9 +14,13 @@ mkdir -p "$out"
 # jar, or the application class loader could define a second copy.
 mkdir -p "$work/hits/io/portauthority/hotpatch"
 mv "$work/classes/io/portauthority/hotpatch/Hits.class" "$work/hits/io/portauthority/hotpatch/"
-# reproducible: fixed timestamps
+# reproducible: fixed timestamps (jar --date needs JDK 17; older jars take the files' own times)
+date_opt=""
+jar --help 2>&1 | grep -q -- '--date' && date_opt="--date 2026-01-01T00:00:00Z"
 find "$work/classes" "$work/hits" -exec touch -d '2026-01-01 00:00:00' {} +
-jar --create --file "$work/classes/pa-hits.jar" --date 2026-01-01T00:00:00Z -C "$work/hits" .
+# shellcheck disable=SC2086
+jar --create --file "$work/classes/pa-hits.jar" $date_opt -C "$work/hits" .
 touch -d '2026-01-01 00:00:00' "$work/classes/pa-hits.jar"
-jar --create --file "$out/pa-hotpatch.jar" --manifest "$work/MANIFEST.MF" --date 2026-01-01T00:00:00Z -C "$work/classes" .
+# shellcheck disable=SC2086
+jar --create --file "$out/pa-hotpatch.jar" --manifest "$work/MANIFEST.MF" $date_opt -C "$work/classes" .
 echo "built $out/pa-hotpatch.jar"
