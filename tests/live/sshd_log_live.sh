@@ -33,6 +33,8 @@ KbdInteractiveAuthentication no
 UsePAM no
 LogLevel INFO
 CONF
+# OpenSSH 9.8+ refuses a source after a few failed logins (PerSourcePenalties), which would drop the last tries
+"$SSHD" -t -f "$WORK/sshd_config" -o PerSourcePenalties=no 2>/dev/null && echo "PerSourcePenalties no" >> "$WORK/sshd_config"
 printf '#!/bin/sh\necho not-the-password\n' > "$WORK/askpass" && chmod +x "$WORK/askpass"
 cat > "$WORK/inside.sh" <<INNER
 #!/bin/sh

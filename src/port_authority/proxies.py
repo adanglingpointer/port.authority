@@ -80,8 +80,9 @@ class TrustedProxies:
             addr = ipaddress.ip_address(ip)
         except ValueError:
             return None
-        if getattr(addr, "ipv4_mapped", None):
-            addr = addr.ipv4_mapped  # type: ignore[union-attr]
+        mapped = getattr(addr, "ipv4_mapped", None)
+        if mapped is not None:
+            addr = mapped
         for net, name in self.networks:
             if addr.version == net.version and addr in net:
                 return name

@@ -317,8 +317,9 @@ class EbpfSensor:
                     if _not_permitted(self.error):
                         # Will not fix itself: typical in a container (kernel < 5.8 needs CAP_SYS_ADMIN for BPF,
                         # < 5.11 a raised memlock limit). Say so once instead of an ERROR every few minutes.
-                        self.error += (" -- eBPF is not permitted here; running without it (in Docker on kernels "
-                                       "before 5.11 add cap_add SYS_ADMIN and ulimits memlock -1, or leave it off)")
+                        self.error = (self.error or "") + (
+                            " -- eBPF is not permitted here; running without it (in Docker on kernels "
+                            "before 5.11 add cap_add SYS_ADMIN and ulimits memlock -1, or leave it off)")
                         log.warning("%s", self.error)
                         return
                     log.error("%s", self.error)

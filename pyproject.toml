@@ -63,6 +63,7 @@ ignore = [
 [tool.ruff.lint.per-file-ignores]
 "tests/*" = ["S", "B"]
 "tests/test_threat_features.py" = ["S", "B", "E501"]  # verbatim Suricata rules
+"tests/test_rules_live_misses.py" = ["S", "B", "E501"]  # verbatim exploit requests seen live
 "scripts/*" = ["S311", "E501", "UP031"]
 "src/port_authority/engine/seed_data.py" = ["S311", "E501", "UP031"]  # data tables
 "src/port_authority/sca.py" = ["S108"]  # checks how /tmp is mounted; nothing is written there

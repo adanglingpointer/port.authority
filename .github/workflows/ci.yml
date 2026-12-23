@@ -43,7 +43,8 @@ jobs:
           PY
 
   test:
-    runs-on: ubuntu-latest
+    # ubuntu-latest no longer carries Python 3.9 (end of life since Oct 2025); 22.04 still does
+    runs-on: ${{ matrix.python == '3.9' && 'ubuntu-22.04' || 'ubuntu-latest' }}
     strategy:
       fail-fast: false
       matrix:
@@ -244,7 +245,8 @@ jobs:
             kubectl -n port-authority describe pods; kubectl -n port-authority logs ds/port-authority --tail=100; exit 1; }
       - name: The daemon answers inside the pod, on a read-only root filesystem
         run: |
-          kubectl -n port-authority exec ds/port-authority -- port-authority status
+          kubectl -n port-authority exec ds/port-authority -- port-authority status || {
+            kubectl -n port-authority describe pods; kubectl -n port-authority logs ds/port-authority --tail=200; exit 1; }
           kubectl -n port-authority exec ds/port-authority -- port-authority doctor || true
           ! kubectl -n port-authority logs ds/port-authority | grep -E "Traceback|Read-only file system"
       - name: The example PortAuthorityPolicy is accepted by the API server and seen by the daemon
@@ -267,7 +269,14 @@ jobs:
       - name: Start a Wazuh manager with our rules
         run: |
           docker run -d --name wazuh -v "$PWD/packaging/wazuh/port-authority_rules.xml:/var/ossec/etc/rules/port-authority_rules.xml:ro" wazuh/wazuh-manager:4.9.2
-          for i in $(seq 60); do docker exec wazuh test -S /var/ossec/queue/sockets/logtest && break; sleep 5; done
+          # the logtest socket appears before wazuh-analysisd has loaded the rules (and the entrypoint restarts it
+          # once): wait until logtest really answers
+          for i in $(seq 60); do
+            out=$(echo '{"probe":1}' | docker exec -i wazuh /var/ossec/bin/wazuh-logtest 2>&1) || true
+            echo "$out" | grep -q "error when connecting" || { echo "$out" | grep -q "Phase 1" && break; }
+            sleep 5
+          done
+          echo "$out" | grep -q "Phase 1" || { docker logs --tail 100 wazuh; docker exec wazuh tail -50 /var/ossec/logs/ossec.log; exit 1; }
       - name: Records from the real exporter fire the expected rule ids
         run: |
           pip install -e . >/dev/null

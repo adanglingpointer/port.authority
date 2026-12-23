@@ -78,7 +78,10 @@ def validate_query(q: Any) -> Dict[str, Any]:
         out["limit"] = _int(q["limit"], 1, 200, "limit")
     if q.get("src_ip"):
         try:
-            out["src_ip"] = str(ipaddress.ip_address(str(q["src_ip"])))
+            addr = ipaddress.ip_address(str(q["src_ip"]))
+            mapped = getattr(addr, "ipv4_mapped", None)
+            # Python 3.13 writes ::ffff:1.2.3.4, older ones ::ffff:102:304: always use the dotted form
+            out["src_ip"] = f"::ffff:{mapped}" if mapped is not None else str(addr)
         except ValueError:
             raise QueryError("src_ip is not an IP address") from None
     for key, choices in (("direction", ("in", "out", "local")), ("label", ("false_positive", "true_positive")),

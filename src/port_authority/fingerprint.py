@@ -21,7 +21,8 @@ the operating system. When a later request on *the same connection* has a User-A
 different OS (Windows UA, Linux TCP stack), that is a classic sign of a script faking a browser.
 
 These mismatch signals are tie-breakers (``mismatch_score = 0``, the default): they add ``mismatch_boost`` to
-an event that something else already put in the review band, and never lift an event to a block. **Turn ``tcp_syn`` off behind a CDN or load balancer**: the SYN then
+an event that something else already put in the review band, and never lift an event to a block.
+**Turn ``tcp_syn`` off behind a CDN or load balancer**: the SYN then
 comes from the proxy, not from the client.
 """
 from __future__ import annotations

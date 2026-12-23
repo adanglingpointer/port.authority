@@ -272,9 +272,7 @@ class PlaybookRunner:
                     write(f"net-{name}.txt", net.read())
             except OSError:
                 pass
-        ps = subprocess.run(["ps", "-eo", "pid,ppid,user,lstart,args", "--forest"], capture_output=True, text=True,
-                            timeout=20, check=False)
-        write("ps.txt", ps.stdout)
+        write("ps.txt", _process_list())
         if self.store is not None:
             recent = self.store.list_events(limit=200, since=time.time() - 3600)
             write("recent-events.json", json.dumps(recent, indent=1, default=str))
@@ -310,3 +308,27 @@ class PlaybookRunner:
     def status(self) -> dict:
         return {"enabled": self.cfg.enabled, "playbooks": [r.name for r in self.cfg.rules],
                 "pending": len(self.list_pending()), "recent": self.history[-10:]}
+
+
+def _process_list() -> str:
+    """The process tree for a snapshot: ``ps --forest`` where procps is installed, else read from /proc
+    (minimal containers and some distro base images have no ps)."""
+    try:
+        ps = subprocess.run(["ps", "-eo", "pid,ppid,user,lstart,args", "--forest"], capture_output=True, text=True,
+                            timeout=20, check=False)
+        if ps.returncode == 0 and ps.stdout:
+            return ps.stdout
+    except (OSError, subprocess.SubprocessError):
+        pass
+    rows = ["PID PPID UID ARGS (ps is not installed: read from /proc)"]
+    for entry in sorted((e for e in os.listdir("/proc") if e.isdigit()), key=int):
+        try:
+            with open(f"/proc/{entry}/status") as fh:
+                fields = dict(line.split(":", 1) for line in fh if ":" in line)
+            with open(f"/proc/{entry}/cmdline", "rb") as fh:
+                args = fh.read(4096).replace(b"\0", b" ").decode("utf-8", "replace").strip()
+        except OSError:
+            continue
+        uid = fields.get("Uid", "").split()[:1] or ["?"]
+        rows.append(f"{entry} {fields.get('PPid', '?').strip()} {uid[0]} {args or '[' + fields.get('Name', '?').strip() + ']'}")
+    return "\n".join(rows) + "\n"

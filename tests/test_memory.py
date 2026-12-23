@@ -113,7 +113,10 @@ def test_baseline_persists_and_relearn(tmp_path):
     assert oct(os.stat(tmp_path / "memwatch_baseline.json").st_mode & 0o777) == "0o600"
 
 
-def test_allowed_memfd_and_restart_needed(tmp_path):
+def test_allowed_memfd_and_restart_needed(tmp_path, monkeypatch):
+    # the upgraded library must still exist on disk; its path differs between distros (Alpine has no x86_64-linux-gnu)
+    real_exists = os.path.exists
+    monkeypatch.setattr(os.path, "exists", lambda p: p.endswith("/libssl.so.3") or real_exists(p))
     root = tmp_path / "proc"
     root.mkdir()
     fake_proc(root, 100, "nginx", "/usr/sbin/nginx", maps=[

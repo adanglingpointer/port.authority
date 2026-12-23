@@ -256,7 +256,7 @@ fi
 chmod 0600 "$ETC/secrets.toml"
 
 install -d -m 0755 /usr/share/port-authority
-cp -r "$SRC/packaging/grafana" "$SRC/packaging/systemd" /usr/share/port-authority/ 2>/dev/null || true
+cp -R "$SRC/packaging/grafana" "$SRC/packaging/systemd" /usr/share/port-authority/ 2>/dev/null || true
 
 if [[ $WITH_XDP -eq 1 ]]; then
   log "building the XDP fast-path object"

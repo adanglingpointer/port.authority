@@ -25,6 +25,8 @@ mode.
   higher than ordinary protocol-confusion scans
 - Daily digest highlights: bans, near misses and attack types first seen this week; the digest is on by default
 - XDP fast path falls back to the nftables ingress fast path when XDP cannot load
+- OpenSSH 9.8+ "drop connection ... penalty" lines count as SSH failures (sshd's own PerSourcePenalties)
+- Kubernetes DaemonSet has a readiness probe: a pod is ready once the daemon answers
 
 ### Changed
 - Retrained payload model: ordinary page requests flagged on old logs fell from 12.7% to 4.1%
@@ -32,6 +34,8 @@ mode.
   its own (`fingerprint.mismatch_score = 0`, `mismatch_boost = 5`)
 - Let's Encrypt (ACME) validation requests are never scored by the model, so certificate renewals cannot be blocked
 - The eBPF agent stops retrying with one warning when the kernel refuses it (no endless error loop)
+- Forensic snapshots work on hosts without `ps` (the process list is read from /proc)
+- IPv4-mapped addresses are written `::ffff:1.2.3.4` on every Python version in investigation queries
 
 ### Added (initial)
 - nftables backend: a dedicated `inet port_authority` table; allow, deny and ban sets; atomic apply; incremental updates

@@ -206,7 +206,7 @@ class BehaviorConfig:
     # (.env, .git/config, config.json, firebase-config.json, ...) within the window is banned. Each probe alone
     # only reaches review; bots grab a dozen in one second.
     secret_probe_limit: int = 5
-    secret_probe_window: Any = "60s"
+    secret_probe_window: Any = "60s"  # noqa: S105 - a time window, not a secret
     secret_probe_score: int = 92
 
     def __post_init__(self) -> None:

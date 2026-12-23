@@ -9,6 +9,7 @@ from port_authority.firewall.nftables import NftablesFirewall
 from port_authority.lists import ListManager
 
 from .conftest import FakeRunner
+from ._nft import cannot_use_nft
 
 
 def make(lists=None, **kw):
@@ -64,7 +65,7 @@ def test_inspect_match_expressions_load_in_a_real_kernel(tmp_path):
                       + "".join(f"\t\t{r}\n" for r in rules) + "\t}\n}\n")
     proc = subprocess.run(["unshare", "-n", "sh", "-c", f"nft -f {script} && nft list table inet pa_t"],
                           capture_output=True, text=True)
-    if proc.returncode and ("Operation not permitted" in proc.stderr or "Permission denied" in proc.stderr):
+    if cannot_use_nft(proc):
         pytest.skip("needs root and a network namespace")
     assert proc.returncode == 0, proc.stderr
     listed = proc.stdout                                               # the kernel's own wording of the rules
@@ -107,7 +108,7 @@ def test_rendered_ruleset_passes_nft_syntax_check():
     lists.ban("198.51.100.9", ttl=600)
     proc = subprocess.run(["nft", "-c", "-f", "-"], input=fw.render(lists, inspect=False), text=True,
                           capture_output=True)
-    if proc.returncode and ("Operation not permitted" in proc.stderr or "Permission denied" in proc.stderr):
+    if cannot_use_nft(proc):
         pytest.skip("nft -c needs CAP_NET_ADMIN here")
     assert proc.returncode == 0, proc.stderr
     proc = subprocess.run(["nft", "-c", "-f", "-"], input=fw.render(lists), text=True, capture_output=True)
@@ -190,8 +191,7 @@ def test_prefix_ban_rules_load_in_a_real_kernel(tmp_path):
             "nft list chain inet port_authority input | grep ban_v6_net && "
             f"(nft add element inet port_authority ban_v6_net '{{ {more} }}' 2>&1; echo overfill-rc=$?)")
     proc = subprocess.run(["unshare", "-n", "sh", "-c", cmds], capture_output=True, text=True)
-    if proc.returncode and ("Operation not permitted" in proc.stderr or "Permission denied" in proc.stderr
-                            or "unshare" in proc.stderr):
+    if cannot_use_nft(proc):
         pytest.skip("needs root and a network namespace")
     assert proc.returncode == 0, proc.stderr
     assert "2001:db8:1:2::" in proc.stdout and "2001:db8:9:9::" in proc.stdout and "size 2000" in proc.stdout
@@ -266,8 +266,7 @@ def test_per_prefix_throttles_meters_and_tarpit_load_in_a_real_kernel(tmp_path):
     cmds = (f"nft -f {script} && nft list table inet port_authority && "
             "nft add element inet port_authority throttle_v6_net '{ 2001:db8:9:9:: timeout 60s }'")
     proc = subprocess.run(["unshare", "-n", "sh", "-c", cmds], capture_output=True, text=True)
-    if proc.returncode and ("Operation not permitted" in proc.stderr or "Permission denied" in proc.stderr
-                            or "unshare" in proc.stderr):
+    if cannot_use_nft(proc):
         pytest.skip("needs root and a network namespace")
     assert proc.returncode == 0, proc.stderr
     listed = proc.stdout

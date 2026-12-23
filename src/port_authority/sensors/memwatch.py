@@ -61,7 +61,7 @@ def parse_maps(text: str) -> List[Tuple[str, str, str]]:
     return out
 
 
-def classify_mapping(perms: str, path: str, path_exists: Callable[[str], bool] = os.path.exists) -> Optional[str]:
+def classify_mapping(perms: str, path: str, path_exists: Optional[Callable[[str], bool]] = None) -> Optional[str]:
     """Return a finding class for one mapping, 'stale' for upgraded libraries, or None."""
     if len(perms) < 3 or perms[2] != "x" or path in _PSEUDO:
         return None
@@ -73,7 +73,7 @@ def classify_mapping(perms: str, path: str, path_exists: Callable[[str], bool] =
         path = ""  # anonymous shared memory (MAP_SHARED|MAP_ANONYMOUS, System V shm): not a file
     if path.endswith(" (deleted)"):
         real = path[: -len(" (deleted)")]
-        if real.startswith(SYSTEM_DIRS) and path_exists(real):
+        if real.startswith(SYSTEM_DIRS) and (path_exists or os.path.exists)(real):
             return "stale"
         return "deleted"
     if path.startswith(UNTRUSTED_DIRS):

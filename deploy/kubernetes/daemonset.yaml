@@ -46,6 +46,12 @@ spec:
           resources:
             requests: {cpu: 50m, memory: 96Mi}
             limits: {memory: 512Mi}
+          # ready once the daemon answers on its control socket (rules loaded, firewall in place)
+          readinessProbe:
+            exec: {command: ["port-authority", "status", "--json"]}
+            initialDelaySeconds: 5
+            periodSeconds: 5
+            timeoutSeconds: 10
           livenessProbe:
             exec: {command: ["port-authority", "status", "--json"]}
             periodSeconds: 60

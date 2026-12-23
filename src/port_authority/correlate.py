@@ -198,8 +198,8 @@ def payload_shape(text: str) -> Optional[str]:
 # Signals that describe the client, not an attack in the request: on their own they must not turn a request shape
 # into a campaign. Five scanners loading "/" with a model score of 0.6 made "GET / HTTP/1.1" a campaign, and every
 # later visitor to the home page scored 92.
-WEAK_REASON_PREFIXES = ("model p=", "user-agent claims", "fingerprint ", "binary payload", "protocol-confusion scan", "source address",
-                        "headless/automation")
+WEAK_REASON_PREFIXES = ("model p=", "user-agent claims", "fingerprint ", "binary payload", "protocol-confusion scan",
+                        "source address", "headless/automation")
 # A bare page load: the home page or one plain file in the site root (favicon, robots.txt, index.html), with at most
 # one plain query parameter. Thousands of unrelated clients send these; they are never a payload.
 _TRIVIAL_SHAPE = re.compile(r"^[a-z]{3,7} /(?:[a-z0-9_-]{1,40}\.(?:html?|ico|txt|xml|css|js|png|jpe?g|gif|svg|webp))?"

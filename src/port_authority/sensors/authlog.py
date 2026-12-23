@@ -55,6 +55,10 @@ SSHD_PATTERNS: List[Tuple[str, int, str]] = [
     (rf"Did not receive identification string from {IP}(?: port \d+)?", 1, "fail"),
     (rf"banner exchange: Connection from {IP} port \d+: invalid format", 1, "fail"),
     (rf"Unable to negotiate with {IP} port \d+: no matching .*", 1, "fail"),
+    # OpenSSH 9.8+ (PerSourcePenalties): sshd itself refused a source that kept failing. No user name in it.
+    (rf"drop connection #\d+ from \[{IP}\]:\d+ on \[[0-9a-fA-F:.]+\]:\d+ penalty: "
+     r"(?:failed authentication|exceeded LoginGraceTime|connections without attempting authentication|caused crash)",
+     1, "fail"),
     (rf"Accepted (?:password|publickey|keyboard-interactive/pam|gssapi-with-mic) for (?P<user>\S+) from {IP} port \d+"
      r"(?: ssh\d?)?(?:: .*)?", 0, "success"),
 ]
@@ -211,7 +215,7 @@ class AuthTracker:
         return None
 
     @staticmethod
-    def _last_seen(src: "_Source") -> float:
+    def _last_seen(src: _Source) -> float:
         return max(src.events[-1][0] if src.events else 0.0, src.slow[-1][0] if src.slow else 0.0)
 
 

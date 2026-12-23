@@ -22,6 +22,7 @@ from port_authority.lists import ListManager
 from port_authority.netfetch import FetchError, FetchResult
 
 from .conftest import FakeRunner
+from ._nft import cannot_use_nft
 
 
 class FakeFetcher:
@@ -210,7 +211,7 @@ def test_full_ruleset_passes_nft_check():
     fw.cfg.ports = [22]
     script = fw.render(lists, inspect=False)
     proc = subprocess.run(["nft", "-c", "-f", "-"], input=script, text=True, capture_output=True)
-    if proc.returncode and ("Operation not permitted" in proc.stderr or "Permission denied" in proc.stderr):
+    if cannot_use_nft(proc):
         pytest.skip("nft -c needs CAP_NET_ADMIN here")
     assert proc.returncode == 0, proc.stderr
 

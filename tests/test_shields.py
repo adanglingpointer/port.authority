@@ -17,6 +17,8 @@ from port_authority.sensors.ebpf import EbpfSensor
 from port_authority.shields import (HEADER, SHIELDS, ShieldManager, effective_mode, fragment_rule, kernel_hint,
                                     resolve_cgroups, resolve_users)
 
+from ._nft import cannot_use_nft
+
 from .conftest import FakeRunner
 
 FRAG, EBT, KTLS, CHARSET, ESP, REUSE = ("CVE-2026-139281", "CVE-2026-53266", "CVE-2025-39682", "CVE-2026-136270",
@@ -136,7 +138,7 @@ def test_shield_chains_pass_nft_check():
     fw.shield_frag, fw.shield_frag_exempt = "drop", ["2001:db8::/32"]
     proc = subprocess.run(["nft", "-c", "-f", "-"], input=fw.render(ListManager(), inspect=False), text=True,
                           capture_output=True)
-    if proc.returncode and ("Operation not permitted" in proc.stderr or "Permission denied" in proc.stderr):
+    if cannot_use_nft(proc):
         pytest.skip("nft -c needs CAP_NET_ADMIN here")
     assert proc.returncode == 0, proc.stderr
 

@@ -118,14 +118,14 @@ def main() -> int:
         victim.stdin.flush()
         return victim.stdout.readline().strip()
 
-    def expect(kind, timeout=3.0, **match):
+    def expect(event_type, timeout=3.0, **match):
         deadline = time.time() + timeout
         while time.time() < deadline:
             try:
                 ev = events.get(timeout=0.2)
             except queue.Empty:
                 continue
-            if ev.get("type") == kind and all(ev.get(k) == v for k, v in match.items()):
+            if ev.get("type") == event_type and all(ev.get(k) == v for k, v in match.items()):
                 return ev
         return None
 

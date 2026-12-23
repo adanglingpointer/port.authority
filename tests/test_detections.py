@@ -344,6 +344,10 @@ def test_real_sshd_lines_are_still_recognised():
         "Dec 10 12:00:06 web sshd[105]: Did not receive identification string from 203.0.113.40 port 50005": ("fail", ""),
         "Dec 10 12:00:07 web sshd[106]: Unable to negotiate with 203.0.113.40 port 50006: no matching key exchange method "
         "found. Their offer: diffie-hellman-group1-sha1 [preauth]": ("fail", ""),
+        "Dec 10 12:00:07 web sshd[100]: drop connection #0 from [203.0.113.40]:50008 on [192.0.2.1]:22 penalty: failed "
+        "authentication": ("fail", ""),                                                               # OpenSSH 9.8+
+        "Dec 10 12:00:07 web sshd[100]: drop connection #3 from [203.0.113.40]:50009 on [192.0.2.1]:22 penalty: exceeded "
+        "LoginGraceTime": ("fail", ""),
         "Dec 10 12:00:08 web sshd[107]: Accepted publickey for deploy from 203.0.113.40 port 50007 ssh2: RSA SHA256:abc":
             ("success", "deploy"),
         "Failed password for root from 203.0.113.40 port 50002 ssh2": ("fail", "root"),             # journal: message only
