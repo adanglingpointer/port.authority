@@ -426,6 +426,7 @@ for name, (packs, want) in EXPECT.items():
         continue
     ran += 1
     lines, counted = replay(name, packs)
+    before = failed
     crafted = sum("8.8.8.8" in x for x in lines)
     check(crafted >= 2, f"{name}: the service wrote the crafted names into its log as they came ({crafted} lines)")
     wrong = {k: v for k, v in counted.items() if k[1] != "127.0.0.1"}
@@ -433,6 +434,8 @@ for name, (packs, want) in EXPECT.items():
     for sid, least in want.items():
         got = counted.get((sid, "127.0.0.1"), 0)
         check(got >= least, f"{name}: {sid} counted {got} failures against the real client (at least {least})")
+    if failed > before:  # show what the service really wrote
+        print("\n".join("     | " + x[:300] for x in lines[:40]))
 if not ran:
     print("SKIP: none of the services is installed")
     sys.exit(77)

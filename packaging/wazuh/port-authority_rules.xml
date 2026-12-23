@@ -31,13 +31,13 @@
 
   <rule id="100702" level="7">
     <if_sid>100701</if_sid>
-    <field name="action" type="pcre2">^would-block$</field>
+    <action type="pcre2">^would-block$</action>  <!-- "action" is a static field in Wazuh: <field name="action"> is refused -->
     <description>port.authority (monitor mode): would have blocked $(src_ip) (score $(score))</description>
   </rule>
 
   <rule id="100703" level="10">
     <if_sid>100701</if_sid>
-    <field name="action" type="pcre2">(dropped|banned|limited|throttled)</field>
+    <action type="pcre2">(dropped|banned|limited|throttled)</action>  <!-- "action" is a static field in Wazuh: <field name="action"> is refused -->
     <description>port.authority blocked $(src_ip) (score $(score), $(sensor))</description>
     <group>active_response,</group>
   </rule>
