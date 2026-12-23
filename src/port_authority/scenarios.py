@@ -185,7 +185,10 @@ PACKS: Dict[str, Pack] = {p.name: p for p in [
         # so neither "the first" nor "the last" address of the line will do. Only this exact shape counts: a
         # name without commas or brackets, the address, the session id, the reason, and the end of the line.
         _s("mail", "dovecot-passdb", r'^' + _TS + r' (?:' + _TAGGED + r')?auth(?:-worker)?(?:\(\d+\))?: '
-           r'(?:Info: |Debug: )?[\w-]+\([^,()<>]*,' + IP + r'(?:,<[\w+/=-]*>)?\): (?:unknown user|[Pp]assword mismatch|'
+           # 2.3: "passwd-file(<name>,<address>,<session>): ..."; 2.4: "auth(<name>,<address>,sasl:plain)<session>:
+           # passwd-file: ..." (auth-worker adds "<pid>" and ": request [n]")
+           r'(?:Info: |Debug: )?[\w-]+\([^,()<>]*,' + IP + r'(?:(?:,<[\w+/=-]*>)?\)|(?:,sasl:[\w-]+)?(?:,master)?\)(?:<\d+>)?'
+           r'(?:<[\w+/=-]*>)?(?:: request \[\d+\])?: [\w-]+): (?:unknown user|[Pp]assword mismatch|'
            r'pam_authenticate\(\) failed: [\w ]{0,80})(?: \(SHA1 of given password: [0-9a-f]+\))?\s*$',
            8, 600, 85, "IMAP/POP3 password guessing (Dovecot)", "auth"),
     ], ["postfix", "postfix@-", "dovecot", "exim4", "exim"]),

@@ -27,6 +27,7 @@ mode.
 - XDP fast path falls back to the nftables ingress fast path when XDP cannot load
 - OpenSSH 9.8+ "drop connection ... penalty" lines count as SSH failures (sshd's own PerSourcePenalties)
 - Kubernetes DaemonSet has a readiness probe: a pod is ready once the daemon answers
+- Dovecot 2.4 log lines: "Login aborted ... (auth_failed)" and "auth(<name>,<address>,sasl:...)<session>: <passdb>:"
 
 ### Changed
 - Retrained payload model: ordinary page requests flagged on old logs fell from 12.7% to 4.1%

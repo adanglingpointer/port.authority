@@ -175,6 +175,8 @@ http {{ access_log off; client_body_temp_path {t}; proxy_temp_path {t}; fastcgi_
 }}""")
     res = subprocess.run(["nginx", "-t", "-e", f"{t}/error.log", "-p", t, "-c", str(conf)], capture_output=True,
                          text=True)
+    if 'invalid option: "e"' in res.stderr:  # nginx < 1.19.5 (Ubuntu 22.04): no -e
+        res = subprocess.run(["nginx", "-t", "-p", t, "-c", str(conf)], capture_output=True, text=True)
     assert res.returncode == 0, res.stderr
 
 

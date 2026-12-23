@@ -67,7 +67,8 @@ POSTFIX_PATTERNS = [(rf"warning: [-\w.]+\[{IP}\]: SASL \w+ authentication failed
 _DOVECOT = (r"[\w-]+: (?:Info: )?(?:Disconnected|Aborted login|Login aborted)[^(]{0,80}\([^)]{0,80}auth failed, "
             r"(?P<n>\d+) attempts?")
 DOVECOT_PATTERNS = [
-    (_DOVECOT + rf"[^)]{{0,80}}\): user=<{USER}>, .*\brip={IP}(?!.*\brip=).*", 1, "fail"),
+    # 2.4 adds the event reason: "... (auth failed, 1 attempts in 0 secs) (auth_failed): user=<...>"
+    (_DOVECOT + rf"[^)]{{0,80}}\)(?: \([a-z_]+\))?: user=<{USER}>, .*\brip={IP}(?!.*\brip=).*", 1, "fail"),
     (_DOVECOT + rf"[^)]{{0,80}}\).*\brip={IP}(?!.*\brip=).*", 1, "fail"),
 ]
 SERVICE_PATTERNS = {"sshd": SSHD_PATTERNS, "postfix": POSTFIX_PATTERNS, "dovecot": DOVECOT_PATTERNS}

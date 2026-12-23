@@ -269,7 +269,13 @@ jobs:
       - uses: actions/checkout@v4
       - name: Start a Wazuh manager with our rules
         run: |
-          docker run -d --name wazuh -v "$PWD/packaging/wazuh/port-authority_rules.xml:/var/ossec/etc/rules/port-authority_rules.xml:ro" wazuh/wazuh-manager:4.9.2
+          # no bind mount under /var/ossec/etc: the image fills that directory on first start only when it is
+          # empty, and a mount there leaves it without ossec.conf. Copy the rules in once it is up, then restart.
+          docker run -d --name wazuh wazuh/wazuh-manager:4.9.2
+          for i in $(seq 60); do docker exec wazuh test -f /var/ossec/etc/ossec.conf && break; sleep 5; done
+          docker cp packaging/wazuh/port-authority_rules.xml wazuh:/var/ossec/etc/rules/port-authority_rules.xml
+          docker exec wazuh chown root:wazuh /var/ossec/etc/rules/port-authority_rules.xml
+          docker exec wazuh /var/ossec/bin/wazuh-control restart
           # the logtest socket appears before wazuh-analysisd has loaded the rules (and the entrypoint restarts it
           # once): wait until logtest really answers
           for i in $(seq 60); do

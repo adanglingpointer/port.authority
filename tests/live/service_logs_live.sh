@@ -153,8 +153,10 @@ for user in sys.argv[1:]:
     except Exception as exc:
         print("client:", exc)
 PY
+    DV=$(dovecot --version 2>/dev/null | cut -d' ' -f1)
     for chars in default any; do
-        { cat <<CONF
+        case "$DV" in
+        2.[0-3]*) { cat <<CONF
 protocols = imap
 listen = 127.0.0.1
 base_dir = $D/run
@@ -178,7 +180,39 @@ userdb {
   args = uid=nobody gid=nogroup home=$D/home/%u
 }
 CONF
-          [ "$chars" = any ] && echo "auth_username_chars ="; } > "$D/$chars.conf"
+          [ "$chars" = any ] && echo "auth_username_chars ="; } > "$D/$chars.conf" ;;
+        *) { cat <<CONF
+dovecot_config_version = ${DV%.*}.0
+dovecot_storage_version = ${DV%.*}.0
+protocols = imap
+listen = 127.0.0.1
+base_dir = $D/run
+log_path = $D/$chars.log
+ssl = no
+auth_allow_cleartext = yes
+auth_verbose = yes
+auth_mechanisms = plain login
+mail_driver = maildir
+mail_path = $D/home/%{user}
+service imap-login {
+  inet_listener imap {
+    port = 1143
+  }
+}
+passdb passwd-file {
+  passwd_file_path = $D/passwd
+}
+userdb static {
+  fields {
+    uid = nobody
+    gid = nogroup
+    home = $D/home/%{user}
+  }
+}
+CONF
+          [ "$chars" = any ] && echo "auth_username_chars ="; } > "$D/$chars.conf" ;;   # Dovecot 2.4+
+        esac
+        dovecot -n -c "$D/$chars.conf" >/dev/null 2>"$D/$chars.err" || { echo "dovecot ($DV) refused the test config:"; cat "$D/$chars.err"; }
         inside <<SH
 rm -f $D/run/master.pid
 dovecot -c $D/$chars.conf

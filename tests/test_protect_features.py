@@ -570,6 +570,25 @@ def test_every_scenario_has_a_matching_sample():
             assert not sc.hint or sc.hint in SAMPLES[sc.id], sc.id
 
 
+def test_dovecot_24_password_lines():
+    """Dovecot 2.4 writes "auth(<name>,<address>,sasl:<mech>)<session>: <passdb>: <reason>" (2.3: "passwd-file(...)")."""
+    sc = next(sc for p in PACKS.values() for sc in p.scenarios if sc.id == "mail-dovecot-passdb")
+    good = ["Dec 23 22:49:10 auth: Info: auth(bob,203.0.113.7,sasl:plain)<AbC+/=>: passwd-file: Password mismatch",
+            "Dec 23 22:49:10 auth-worker(123): Info: auth-worker(x,203.0.113.7,sasl:login)<123><Ab>: request [4]: pam: "
+            "unknown user",
+            "Dec 23 22:49:10 auth: Info: auth(?,203.0.113.7,sasl:plain,master)<Ab>: passwd-file: unknown user"]
+    for line in good:
+        m = sc.compiled.search(line)
+        assert m and _address(sc, m) == "203.0.113.7", line
+    crafted = ["Dec 23 22:49:10 auth: Info: auth(x,8.8.8.8): unknown user,203.0.113.7,sasl:plain)<A>: passwd-file: x",
+               "Dec 23 22:49:10 auth: Info: auth(x,8.8.8.8,sasl:plain)<A>: passwd-file: unknown user (203.0.113.7)",
+               "Dec 23 22:49:10 auth: Info: auth(x,8.8.8.8,<,203.0.113.7,sasl:plain)<A>: passwd-file: unknown user"]
+    for line in crafted:
+        m = sc.compiled.search(line)
+        assert m is None or _address(sc, m) not in ("8.8.8.8",), line
+        assert m is None, line
+
+
 def test_scenario_thresholds_cooldown_and_allowlist(tmp_path):
     now = [1000.0]
     reports = []

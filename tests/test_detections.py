@@ -353,6 +353,8 @@ def test_real_sshd_lines_are_still_recognised():
         "Failed password for root from 203.0.113.40 port 50002 ssh2": ("fail", "root"),             # journal: message only
         "Dec 10 12:00:03 alpine auth.info sshd[102]: Failed password for root from 203.0.113.40 port 50002 ssh2":
             ("fail", "root"),                                                                        # busybox syslogd
+        "Dec 10 12:00:09 mx dovecot: imap-login: Login aborted: Logged out (auth failed, 1 attempts in 0 secs) "
+        "(auth_failed): user=<carol>, method=PLAIN, rip=203.0.113.40, lip=192.0.2.1, session=<AbC>": ("fail", "carol"),
         "Dec 10 12:00:09 mx postfix/submission/smtpd[9]: warning: unknown[203.0.113.40]: SASL PLAIN authentication failed: "
         "x, sasl_username=a@b": ("fail", ""),
     }
