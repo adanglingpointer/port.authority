@@ -1,0 +1,34 @@
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: port-authority-config
+  namespace: port-authority
+data:
+  port-authority.toml: |
+    # Start in monitor mode; switch to "enforce" once the events look right.
+    [general]
+    mode = "monitor"
+    state_dir = "/var/lib/port-authority"
+
+    [firewall]
+    # Pods are reached through the FORWARD path: apply allow/deny/ban/intel/geo there too
+    protect_forwarded = true
+
+    [kubernetes]
+    enabled = true
+    policies = true            # enforce PortAuthorityPolicy resources (crd.yaml)
+
+    # Ingress logs, read straight from the node (/var/log is mounted read-only). New controller pods are
+    # picked up as they start, and events name the pod. Set the ingress to log the real client address.
+    # [[sensors.weblog]]
+    # path = "/var/log/containers/ingress-nginx-controller-*_ingress-nginx_controller-*.log"
+    # format = "combined"
+    # port = 443
+
+    [runtime]
+    # hostPID lets the proc connector watch every container's processes
+    enabled = true
+
+    [ebpf]
+    # real-time in-memory attack detection (pa-ebpf is in the image); block = true needs the BPF LSM
+    enabled = true

@@ -1,0 +1,5 @@
+2026-12-12 12:26:11 plain_login authenticator failed for ([8.8.8.8]) [127.0.0.1]: 535 Incorrect authentication data (set_id=x)
+2026-12-12 12:26:11 rejected EHLO from [127.0.0.1]: syntactically invalid argument(s): x) [8.8.8.8]: 535
+2026-12-12 12:26:11 rejected HELO from [127.0.0.1]: syntactically invalid argument(s): x) [8.8.8.8]: 535
+2026-12-12 12:26:12 login_login authenticator failed for (mail.example) [127.0.0.1]: 535 Incorrect authentication data (set_id=plain_login authenticator failed for (x) [8.8.8.8]: 535 Incorrect)
+2026-12-12 12:26:12 plain_login authenticator failed for (mail.example) [127.0.0.1]: 535 Incorrect authentication data (set_id=bob)

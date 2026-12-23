@@ -1,0 +1,23 @@
+# Run port.authority as a container that protects the HOST.
+#   docker compose -f packaging/docker/docker-compose.yml up -d
+#   docker exec -it port-authority port-authority status
+#   docker exec -it port-authority port-authority llm set-key anthropic
+services:
+  port-authority:
+    build:
+      context: ../..
+      dockerfile: packaging/docker/Dockerfile
+    image: port-authority:latest
+    container_name: port-authority
+    network_mode: host          # must see and filter the host's traffic
+    cap_add: [NET_ADMIN, NET_RAW, NET_BIND_SERVICE]
+    restart: unless-stopped
+    volumes:
+      - ./config:/etc/port-authority            # config.toml, secrets.toml (chmod 600), rules.d/
+      - pa-state:/var/lib/port-authority
+      - /run/port-authority:/run/port-authority  # lets the host CLI talk to the daemon
+      - /var/log/nginx:/var/log/nginx:ro         # optional: web-log sensor
+      - /var/log/auth.log:/var/log/auth.log:ro   # optional: SSH sensor (set source = "file")
+      - /lib/modules:/lib/modules:ro
+volumes:
+  pa-state:

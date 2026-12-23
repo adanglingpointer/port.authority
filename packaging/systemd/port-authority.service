@@ -1,0 +1,62 @@
+[Unit]
+Description=port.authority - AI-assisted network intrusion filter
+Documentation=https://github.com/YOUR_GITHUB_USER/port-authority
+After=network-pre.target nftables.service firewalld.service ufw.service
+Wants=network-pre.target
+
+[Service]
+Type=simple
+ExecStart=/opt/port-authority/venv/bin/port-authority daemon --config /etc/port-authority/config.toml
+ExecReload=/bin/kill -HUP $MAINPID
+Restart=on-failure
+RestartSec=3
+TimeoutStopSec=15
+
+# Runs as root because managing nftables and NFQUEUE requires it, but with the
+# capability set reduced to what the daemon actually uses:
+#   NET_ADMIN        nftables, NFQUEUE, conntrack sysctl
+#   NET_RAW          raw netlink
+#   DAC_READ_SEARCH  read web server logs owned by other users (nginx/apache/adm)
+#   CHOWN            give the control socket to the port-authority group
+#   NET_BIND_SERVICE honeypot listeners on ports below 1024 (telnet, smb, ...)
+# Optional extra capabilities live in drop-ins (see port-authority.service.d/):
+#   outbound-attribution.conf  CAP_SYS_PTRACE  (name the process behind a suspicious outbound connection)
+#   xdp.conf                   CAP_BPF ...     (XDP fast path)
+CapabilityBoundingSet=CAP_NET_ADMIN CAP_NET_RAW CAP_DAC_READ_SEARCH CAP_CHOWN CAP_NET_BIND_SERVICE
+AmbientCapabilities=
+NoNewPrivileges=yes
+
+RuntimeDirectory=port-authority
+RuntimeDirectoryMode=0750
+StateDirectory=port-authority
+StateDirectoryMode=0750
+ConfigurationDirectory=port-authority
+LogsDirectory=port-authority
+LogsDirectoryMode=0750
+UMask=0027
+
+ProtectSystem=strict
+ReadWritePaths=/etc/port-authority /var/lib/port-authority /run/port-authority /var/log/port-authority
+# [shields] CVE-2026-53266: this one file only (it blocks one kernel module from loading)
+ReadWritePaths=-/etc/modprobe.d/port-authority-shields.conf
+ProtectHome=yes
+PrivateTmp=yes
+PrivateDevices=yes
+ProtectKernelModules=yes
+ProtectControlGroups=yes
+ProtectClock=yes
+ProtectHostname=yes
+RestrictAddressFamilies=AF_UNIX AF_NETLINK AF_INET AF_INET6
+RestrictNamespaces=yes
+RestrictRealtime=yes
+RestrictSUIDSGID=yes
+LockPersonality=yes
+SystemCallArchitectures=native
+SystemCallFilter=@system-service
+SystemCallErrorNumber=EPERM
+
+# Optional: provide API keys as systemd credentials instead of secrets.toml
+# LoadCredential=anthropic_api_key:/etc/port-authority/credentials/anthropic_api_key
+
+[Install]
+WantedBy=multi-user.target

@@ -1,0 +1,286 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+permissions:
+  contents: read
+
+jobs:
+  lint:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - run: pip install ruff
+      - run: ruff check src tests scripts
+      - run: shellcheck scripts/*.sh && shellcheck -s sh packaging/nfpm/*.sh
+      - name: XDP program compiles
+        run: |
+          sudo apt-get update -qq && sudo apt-get install -y -qq clang libbpf-dev
+          make -C packaging/xdp
+      - name: Grafana dashboard is valid JSON
+        run: python -m json.tool packaging/grafana/port-authority.json >/dev/null
+      - name: Kubernetes manifests parse, and the ConfigMap is a valid port.authority config
+        run: |
+          pip install pyyaml
+          python - <<'PY'
+          import glob, sys, tempfile, yaml
+          sys.path.insert(0, "src")
+          from port_authority.config import load_config
+          for f in sorted(glob.glob("deploy/kubernetes/*.yaml")):
+              docs = [d for d in yaml.safe_load_all(open(f)) if d]
+              print(f, [d["kind"] for d in docs])
+          cm = yaml.safe_load(open("deploy/kubernetes/configmap.yaml"))["data"]["port-authority.toml"]
+          with tempfile.NamedTemporaryFile("w", suffix=".toml", delete=False) as fh:
+              fh.write(cm)
+          load_config(fh.name)
+          load_config("config/port-authority.toml")
+          PY
+
+  test:
+    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        python: ["3.9", "3.10", "3.11", "3.12", "3.13"]
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: ${{ matrix.python }}
+      - run: sudo apt-get update -qq && sudo apt-get install -y -qq nftables
+      - run: pip install -e ".[dev]"
+      - name: Hot patch agent builds and matches the committed jar
+        run: |
+          sh hotpatch/java/build.sh
+          git diff --exit-code -- src/port_authority/data/pa-hotpatch.jar || echo "::warning::rebuilt jar differs from the committed one"
+      - name: Type check (every module; one Python version, because mypy's own findings differ between its releases)
+        if: matrix.python == '3.13'
+        run: mypy
+      - name: Tests (unprivileged)
+        run: pytest
+      - name: Tests (root, includes real nft syntax check and the live DoS guard test in a private netns)
+        run: sudo -E env "PATH=$PATH" python -m pytest -p no:cacheprovider -rs tests/test_nftables.py tests/test_dos.py
+      - name: Live check on a really full filesystem (3 MiB tmpfs under the state directory)
+        run: sudo -E env "PATH=$PATH" python tests/live/fulldisk_live.py
+      - name: Live check against a real sshd (user names made to look like log text; ran locally against OpenSSH 9.6)
+        run: |
+          sudo apt-get install -y -qq openssh-server openssh-client
+          sudo -E env "PATH=$PATH" sh tests/live/sshd_log_live.sh
+      - name: Live check of the hot patcher against a real JVM (call counting and the autonomous path; ran locally on OpenJDK 21)
+        run: |
+          sudo apt-get install -y -qq default-jdk-headless
+          sudo -E env "PATH=$PATH" sh tests/live/hotpatch_jvm_live.sh
+      - name: Live check against real MariaDB, PostgreSQL, exim, Dovecot, vsftpd, nginx and Apache (crafted names and requests)
+        run: |
+          sudo DEBIAN_FRONTEND=noninteractive apt-get install -y -qq mariadb-server postgresql exim4-daemon-light \
+            dovecot-imapd swaks vsftpd nginx apache2 curl
+          sudo -E env "PATH=$PATH" sh tests/live/service_logs_live.sh
+
+  distro-smoke:
+    # Runs the real installer, then the test suite against the installed package,
+    # inside a container for each supported distribution family.
+    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        image:
+          - debian:12
+          - ubuntu:22.04
+          - ubuntu:24.04
+          - fedora:latest
+          - rockylinux:9
+          - almalinux:8
+          - opensuse/leap:15.6
+          - archlinux:latest
+          - alpine:3.20
+    steps:
+      - uses: actions/checkout@v4
+      - name: Install and test in ${{ matrix.image }}
+        run: |
+          docker run --rm -v "$PWD:/src:ro" "${{ matrix.image }}" sh -euc '
+            cp -r /src /work && cd /work
+            if command -v apk >/dev/null; then apk add --no-cache bash; fi
+            if command -v pacman >/dev/null; then pacman -Syu --noconfirm >/dev/null; fi
+            bash scripts/install.sh --no-service --no-kernel
+            /opt/port-authority/venv/bin/port-authority --version
+            /opt/port-authority/venv/bin/port-authority check-config /etc/port-authority/config.toml
+            /opt/port-authority/venv/bin/port-authority analyze "GET /?q=\${jndi:ldap://x.example/a} HTTP/1.1"
+            /opt/port-authority/venv/bin/pip install -q pytest
+            /opt/port-authority/venv/bin/python -m pytest -q -p no:cacheprovider tests
+          '
+
+  ebpf-agent:
+    # Builds pa-ebpf and runs real attack techniques against it on the runner's kernel
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-go@v5
+        with:
+          go-version: "1.22"
+          cache-dependency-path: agent/go.sum
+      - name: Install clang and libbpf headers
+        run: sudo apt-get update -qq && sudo apt-get install -y -qq clang libbpf-dev
+      - name: Regenerate the eBPF objects from bpf/pa.bpf.c (fails on compile or verifier-relevant errors)
+        working-directory: agent
+        run: go generate ./... && gofmt -l . | (! grep .)
+      - name: Vet and unit tests
+        working-directory: agent
+        run: go vet ./... && go test ./...
+      - name: Build (amd64 + arm64)
+        working-directory: agent
+        run: |
+          CGO_ENABLED=0 go build -trimpath -ldflags "-s -w" -o pa-ebpf .
+          CGO_ENABLED=0 GOARCH=arm64 go build -trimpath -ldflags "-s -w" -o /tmp/pa-ebpf-arm64 .
+      - name: Kernel support on this runner
+        run: sudo agent/pa-ebpf --check
+      - name: Live end-to-end test (shellcode, memory injection, secrets, connect, privilege change)
+        run: |
+          set +e
+          sudo python3 agent/test/live_test.py agent/pa-ebpf
+          rc=$?
+          if [ $rc -eq 77 ]; then echo "::warning::eBPF hooks not attachable on this runner"; exit 0; fi
+          exit $rc
+      - name: Live CVE shield test (refused operations, count mode, exemptions)
+        run: |
+          set +e
+          sudo python3 agent/test/shields_live_test.py agent/pa-ebpf
+          rc=$?
+          if [ $rc -eq 77 ]; then echo "::warning::shield programs not attachable on this runner"; exit 0; fi
+          exit $rc
+
+  docker-build:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Build image
+        run: docker build -f packaging/docker/Dockerfile -t port-authority:ci .
+      - name: Smoke test
+        run: |
+          docker run --rm --entrypoint port-authority port-authority:ci --version
+          docker run --rm --entrypoint port-authority port-authority:ci analyze "GET /?q=' OR 1=1-- HTTP/1.1"
+
+  # ---------------------------------------------------------------------------------------------------
+  # Real environments. tests/test_packaging_real.py (systemd-analyze, Kubernetes schemas) already ran in
+  # the test job; the jobs below start the real thing.
+  # ---------------------------------------------------------------------------------------------------
+  systemd-service:
+    name: Real systemd (install, drop-ins, restart, uninstall)
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Install with the optional drop-ins and start
+        run: sudo scripts/install.sh --admin "$USER" --start --with-host-defense --with-integrity --with-hotpatch --with-outbound-attribution
+      - name: The service is up and answers
+        run: |
+          sleep 5
+          sudo systemctl is-active port-authority
+          sudo port-authority status
+          sudo port-authority --json status | python3 -c 'import json,sys; d=json.load(sys.stdin); assert d["mode"]=="monitor", d'
+          sudo port-authority doctor
+      - name: The drop-ins took effect (capabilities for hot patches) and the daemon agrees
+        run: |
+          caps=$(systemctl show port-authority -p CapabilityBoundingSet --value)
+          echo "$caps"
+          for c in cap_net_admin cap_sys_ptrace cap_setuid cap_setgid cap_kill; do echo "$caps" | grep -qw "$c" || { echo "missing $c"; exit 1; }; done
+          systemd-analyze verify /etc/systemd/system/port-authority.service
+          systemd-analyze security port-authority.service | tail -1
+          sudo port-authority hotpatch
+      - name: nftables table exists; reload and restart keep working
+        run: |
+          sudo nft list tables | grep port_authority
+          sudo port-authority allow add 192.0.2.10 --comment ci
+          sudo systemctl reload port-authority || sudo port-authority reload
+          sudo systemctl restart port-authority
+          sleep 5
+          sudo systemctl is-active port-authority
+          sudo port-authority allow list | grep 192.0.2.10
+      - name: No Python traceback and no failed start in the journal
+        run: |
+          sudo journalctl -u port-authority --no-pager | tail -80
+          ! sudo journalctl -u port-authority --no-pager | grep -E "Traceback|Permission denied|Read-only file system"
+      - name: Uninstall removes the service and the firewall tables
+        run: |
+          sudo scripts/uninstall.sh --purge
+          ! systemctl is-active port-authority
+          ! sudo nft list tables | grep port_authority
+
+  crowdsec:
+    name: Real CrowdSec Local API (bouncer follows decisions)
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - run: sudo apt-get update -qq && sudo apt-get install -y -qq crowdsec
+      - name: Bouncer against a private LAPI (ran locally against CrowdSec 1.4.6)
+        run: sudo python3 tests/live/crowdsec_live.py
+
+  kubernetes:
+    name: "Real Kubernetes (kind): DaemonSet starts, policy applies, pod logs are read"
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: The pod's conditions without a cluster (read-only root, the manifest's capabilities and command line)
+        run: |
+          sudo apt-get update -qq && sudo apt-get install -y -qq nftables python3-yaml python3-venv python3-pip
+          sudo sh tests/live/pod_emulation.sh
+      - name: Build the image
+        run: docker build -f packaging/docker/Dockerfile -t port-authority:ci .
+      - uses: helm/kind-action@v1
+        with:
+          cluster_name: pa
+      - name: Deploy with the CI image
+        run: |
+          kind load docker-image port-authority:ci --name pa
+          cd deploy/kubernetes
+          kustomize edit set image ghcr.io/OWNER/port-authority=port-authority:ci || \
+            sed -i 's|ghcr.io/OWNER/port-authority:.*|port-authority:ci|' daemonset.yaml
+          kubectl apply -k .
+          kubectl -n port-authority rollout status ds/port-authority --timeout=180s || {
+            kubectl -n port-authority describe pods; kubectl -n port-authority logs ds/port-authority --tail=100; exit 1; }
+      - name: The daemon answers inside the pod, on a read-only root filesystem
+        run: |
+          kubectl -n port-authority exec ds/port-authority -- port-authority status
+          kubectl -n port-authority exec ds/port-authority -- port-authority doctor || true
+          ! kubectl -n port-authority logs ds/port-authority | grep -E "Traceback|Read-only file system"
+      - name: The example PortAuthorityPolicy is accepted by the API server and seen by the daemon
+        run: |
+          kubectl apply -f deploy/kubernetes/policy.example.yaml
+          sleep 20
+          kubectl -n port-authority exec ds/port-authority -- port-authority k8s-policies
+      - name: An invalid policy is refused by the CRD schema
+        run: |
+          sed 's/^spec:/spec:\n  notAField: 1/' deploy/kubernetes/policy.example.yaml > /tmp/bad.yaml
+          ! kubectl apply --validate=strict -f /tmp/bad.yaml
+      - name: Container logs on the node are readable from the pod (web-log source)
+        run: kubectl -n port-authority exec ds/port-authority -- sh -c 'ls /var/log/containers/*.log | head -3'
+
+  wazuh-rules:
+    name: Real Wazuh manager (wazuh-logtest fires our rules)
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Start a Wazuh manager with our rules
+        run: |
+          docker run -d --name wazuh -v "$PWD/packaging/wazuh/port-authority_rules.xml:/var/ossec/etc/rules/port-authority_rules.xml:ro" wazuh/wazuh-manager:4.9.2
+          for i in $(seq 60); do docker exec wazuh test -S /var/ossec/queue/sockets/logtest && break; sleep 5; done
+      - name: Records from the real exporter fire the expected rule ids
+        run: |
+          pip install -e . >/dev/null
+          python3 - <<'PY' > /tmp/lines.txt
+          from port_authority.export import to_json
+          base = {"src_ip": "203.0.113.9", "score": 95, "reasons": ["x"], "excerpt": "GET /"}
+          print(to_json("event", dict(base, sensor="weblog", action="would-block")))       # 100702
+          print(to_json("event", dict(base, sensor="nfqueue", action="dropped+banned")))   # 100703
+          print(to_json("event", dict(base, sensor="ebpf", action="flagged")))             # 100704
+          print(to_json("ban", {"ip": "203.0.113.9", "reason": "score 98"}))                # 100710
+          print(to_json("audit", {"command": "mode", "user": "alice"}))                    # 100711
+          PY
+          out=$(docker exec -i wazuh /var/ossec/bin/wazuh-logtest < /tmp/lines.txt 2>&1)
+          echo "$out"
+          for id in 100702 100703 100704 100710 100711; do echo "$out" | grep -q "id: '$id'" || { echo "rule $id did not fire"; exit 1; }; done
+

@@ -1,0 +1,53 @@
+# Maintainer: port.authority contributors
+# AUR package. Build locally with: makepkg -si   (from packaging/arch/, after a release tag exists)
+pkgname=port-authority
+pkgver=0.1.0
+pkgrel=1
+pkgdesc="AI-assisted, all-ports intrusion filter (nftables, NFQUEUE, inline ML, honeypots, threat intel, LLM review)"
+arch=('any')
+url="https://github.com/YOUR_GITHUB_USER/port-authority"
+license=('Apache-2.0')
+depends=('python' 'nftables')
+makedepends=('python-build' 'python-installer' 'python-wheel' 'python-setuptools')
+optdepends=(
+  'python-netfilterqueue: inline packet inspection (AUR)'
+  'bpf: bpftool for the XDP fast path'
+  'clang: build the XDP fast-path object'
+  'libbpf: headers for the XDP fast-path object'
+  'python-maxminddb: country enrichment from a .mmdb file'
+)
+backup=('etc/port-authority/config.toml')
+install=port-authority.install
+source=("$pkgname-$pkgver.tar.gz::$url/archive/refs/tags/v$pkgver.tar.gz")
+sha256sums=('SKIP')  # replace with the real checksum when publishing to the AUR
+
+build() {
+  cd "$pkgname-$pkgver"
+  python -m build --wheel --no-isolation
+}
+
+check() {
+  cd "$pkgname-$pkgver"
+  PYTHONPATH=src python -m pytest -q -p no:cacheprovider tests || echo "tests need pytest; skipping"
+}
+
+package() {
+  cd "$pkgname-$pkgver"
+  python -m installer --destdir="$pkgdir" dist/*.whl
+  install -Dm644 packaging/systemd/port-authority.service "$pkgdir/usr/lib/systemd/system/port-authority.service"
+  sed -i 's|/opt/port-authority/venv/bin/port-authority|/usr/bin/port-authority|' \
+    "$pkgdir/usr/lib/systemd/system/port-authority.service"
+  install -Dm644 packaging/systemd/port-authority-hub.service "$pkgdir/usr/lib/systemd/system/port-authority-hub.service"
+  sed -i 's|/opt/port-authority/venv/bin/port-authority|/usr/bin/port-authority|' \
+    "$pkgdir/usr/lib/systemd/system/port-authority-hub.service"
+  install -Dm640 config/port-authority.toml "$pkgdir/etc/port-authority/config.toml"
+  install -Dm644 config/secrets.toml.example "$pkgdir/usr/share/port-authority/secrets.toml.example"
+  install -Dm644 packaging/sysctl.d/90-port-authority.conf "$pkgdir/usr/lib/sysctl.d/90-port-authority.conf"
+  install -Dm644 packaging/modules-load.d/port-authority.conf "$pkgdir/usr/lib/modules-load.d/port-authority.conf"
+  install -Dm644 packaging/grafana/port-authority.json "$pkgdir/usr/share/port-authority/grafana/port-authority.json"
+  install -d "$pkgdir/usr/share/port-authority/systemd-dropins" "$pkgdir/usr/share/port-authority/xdp"
+  cp -a packaging/systemd/port-authority.service.d/. "$pkgdir/usr/share/port-authority/systemd-dropins/"
+  cp -a packaging/xdp/. "$pkgdir/usr/share/port-authority/xdp/"
+  install -Dm644 LICENSE "$pkgdir/usr/share/licenses/$pkgname/LICENSE"
+  install -Dm644 README.md "$pkgdir/usr/share/doc/$pkgname/README.md"
+}

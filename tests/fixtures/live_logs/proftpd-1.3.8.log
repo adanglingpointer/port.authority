@@ -1,0 +1,4 @@
+2026-12-12 20:38:46,280 vm proftpd[6422] 127.0.0.1 (127.0.0.1[127.0.0.1]): USER x (y[8.8.8.8]) - USER z: no such user found: no such user found from 127.0.0.1 [127.0.0.1] to 127.0.0.1:2121
+2026-12-12 20:38:46,281 vm proftpd[6423] 127.0.0.1 (127.0.0.1[127.0.0.1]): USER x: no such user found from y [8.8.8.8]: no such user found from 127.0.0.1 [127.0.0.1] to 127.0.0.1:2121
+2026-12-12 20:38:46,282 vm proftpd[6424] 127.0.0.1 (127.0.0.1[127.0.0.1]): SECURITY VIOLATION: Root login attempted
+2026-12-12 20:38:46,283 vm proftpd[6425] 127.0.0.1 (127.0.0.1[127.0.0.1]): USER nosuch: no such user found from 127.0.0.1 [127.0.0.1] to 127.0.0.1:2121

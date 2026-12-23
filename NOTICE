@@ -1,0 +1,8 @@
+port.authority
+Copyright 2026 The port.authority contributors
+
+This product is licensed under the Apache License, Version 2.0 (see LICENSE).
+
+The eBPF kernel programs in agent/bpf/ and packaging/xdp/ are licensed GPL-2.0 (SPDX headers in
+each file), as the kernel requires for the BPF helpers they use. Everything else, including the Go
+loader in agent/, is Apache-2.0.

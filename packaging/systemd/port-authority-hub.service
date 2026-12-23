@@ -1,0 +1,36 @@
+# Central console for several port.authority nodes (run on ONE machine).
+# Before starting:  sudo port-authority hub ui-token --generate     (web console login)
+#                   sudo port-authority hub token                    (one per node to enroll)
+# Configure [hub] in /etc/port-authority/config.toml (listen, tls_cert, tls_key).
+[Unit]
+Description=port.authority hub (central console and community feed)
+Documentation=https://github.com/OWNER/port-authority
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+Type=simple
+ExecStart=/opt/port-authority/venv/bin/port-authority hub serve --config /etc/port-authority/config.toml
+Restart=on-failure
+RestartSec=5
+StateDirectory=port-authority-hub
+StateDirectoryMode=0700
+NoNewPrivileges=yes
+CapabilityBoundingSet=CAP_NET_BIND_SERVICE
+ProtectSystem=strict
+ProtectHome=yes
+PrivateTmp=yes
+PrivateDevices=yes
+ProtectKernelTunables=yes
+ProtectKernelModules=yes
+ProtectControlGroups=yes
+RestrictAddressFamilies=AF_UNIX AF_INET AF_INET6
+RestrictNamespaces=yes
+LockPersonality=yes
+MemoryDenyWriteExecute=yes
+SystemCallArchitectures=native
+SystemCallFilter=@system-service
+ReadOnlyPaths=/etc/port-authority
+
+[Install]
+WantedBy=multi-user.target

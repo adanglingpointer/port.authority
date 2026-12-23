@@ -1,0 +1,5 @@
+<!-- Add inside <ossec_config> in /var/ossec/etc/ossec.conf on the Wazuh agent, then restart the agent. -->
+<localfile>
+  <log_format>json</log_format>
+  <location>/var/log/port-authority/events.jsonl</location>
+</localfile>

@@ -1,0 +1,126 @@
+# Package spec for nfpm (https://nfpm.goreleaser.com): one spec -> .deb, .rpm, .apk, Arch .pkg.tar.zst
+#
+# Built by .github/workflows/release.yml:
+#   python -m build --wheel                         -> dist/port_authority-*.whl
+#   pip download tomli --dest dist/wheels ...       -> offline wheel for Python < 3.11
+#   nfpm package --config packaging/nfpm/nfpm.yaml --packager deb|rpm|apk|archlinux
+#
+# The package ships wheels; the post-install script creates /opt/port-authority/venv with
+# --system-site-packages (so a distro-packaged python3-netfilterqueue is picked up) and installs
+# the wheels offline. Nothing is downloaded at install time.
+name: port-authority
+arch: ${PA_ARCH}           # amd64 | arm64: the packages carry the native pa-ebpf agent
+platform: linux
+version: ${PA_VERSION}
+release: 1
+section: net
+priority: optional
+maintainer: port.authority contributors <noreply@example.invalid>
+description: |
+  AI-assisted, all-ports intrusion filter for Linux.
+  nftables allow/deny/ban sets, NFQUEUE inline inspection, signature rules, an inline
+  ML model, honeypots, SSH brute-force detection, threat-intel feeds, country/ASN rules,
+  outbound C2 detection and optional LLM review with your own API key.
+vendor: port.authority
+homepage: https://github.com/YOUR_GITHUB_USER/port-authority
+license: Apache-2.0
+
+depends:
+  - nftables
+overrides:
+  deb:
+    depends:
+      - python3 (>= 3.9)
+      - python3-venv
+      - nftables
+    recommends:
+      - python3-netfilterqueue
+    suggests:
+      - bpftool
+  rpm:
+    depends:
+      - python3 >= 3.9
+      - nftables
+    recommends:
+      - python3-netfilterqueue
+  apk:
+    depends:
+      - python3
+      - nftables
+      - shadow
+  archlinux:
+    depends:
+      - python
+      - nftables
+
+contents:
+  - src: dist/wheels/
+    dst: /usr/share/port-authority/wheels/
+    type: tree
+  - src: packaging/systemd/port-authority.service
+    dst: /usr/lib/systemd/system/port-authority.service
+    packager: deb
+  - src: packaging/systemd/port-authority.service
+    dst: /usr/lib/systemd/system/port-authority.service
+    packager: rpm
+  - src: packaging/systemd/port-authority.service
+    dst: /usr/lib/systemd/system/port-authority.service
+    packager: archlinux
+  - src: packaging/systemd/port-authority-hub.service
+    dst: /usr/lib/systemd/system/port-authority-hub.service
+    packager: deb
+  - src: packaging/systemd/port-authority-hub.service
+    dst: /usr/lib/systemd/system/port-authority-hub.service
+    packager: rpm
+  - src: packaging/systemd/port-authority-hub.service
+    dst: /usr/lib/systemd/system/port-authority-hub.service
+    packager: archlinux
+  - src: packaging/openrc/port-authority
+    dst: /etc/init.d/port-authority
+    file_info: { mode: 0755 }
+    packager: apk
+  - src: packaging/systemd/port-authority.service.d/
+    dst: /usr/share/port-authority/systemd-dropins/
+    type: tree
+  - src: deploy/kubernetes/
+    dst: /usr/share/port-authority/kubernetes/
+    type: tree
+  - src: config/port-authority.toml
+    dst: /etc/port-authority/config.toml
+    type: config|noreplace
+    file_info: { mode: 0640 }
+  - src: config/secrets.toml.example
+    dst: /usr/share/port-authority/secrets.toml.example
+  - src: config/rules.d/example.toml.disabled
+    dst: /etc/port-authority/rules.d/example.toml.disabled
+    type: config|noreplace
+  - src: packaging/modprobe.d/port-authority-shields.conf
+    dst: /etc/modprobe.d/port-authority-shields.conf
+    type: config|noreplace
+  - src: packaging/sysctl.d/90-port-authority.conf
+    dst: /usr/lib/sysctl.d/90-port-authority.conf
+  - src: packaging/modules-load.d/port-authority.conf
+    dst: /usr/lib/modules-load.d/port-authority.conf
+  - src: packaging/sudoers.d/port-authority
+    dst: /usr/share/port-authority/sudoers.example
+  - src: packaging/grafana/port-authority.json
+    dst: /usr/share/port-authority/grafana/port-authority.json
+  - src: dist/pa-ebpf-linux-${PA_ARCH}
+    dst: /usr/lib/port-authority/pa-ebpf
+    file_info:
+      mode: 0755
+  - src: agent/
+    dst: /usr/share/port-authority/agent/
+    type: tree
+  - src: packaging/xdp/
+    dst: /usr/share/port-authority/xdp/
+    type: tree
+  - src: README.md
+    dst: /usr/share/doc/port-authority/README.md
+  - src: LICENSE
+    dst: /usr/share/doc/port-authority/LICENSE
+
+scripts:
+  postinstall: packaging/nfpm/postinstall.sh
+  preremove: packaging/nfpm/preremove.sh
+  postremove: packaging/nfpm/postremove.sh

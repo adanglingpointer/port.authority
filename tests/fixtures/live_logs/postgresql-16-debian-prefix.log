@@ -1,0 +1,18 @@
+2026-12-12 20:25:18.693 PST [5071] [unknown]@[unknown] LOG:  connection received: host=127.0.0.1 port=52630
+2026-12-12 20:25:18.722 PST [5071] 8.8.8.8 x@postgres FATAL:  password authentication failed for user "8.8.8.8 x"
+2026-12-12 20:25:18.722 PST [5071] 8.8.8.8 x@postgres DETAIL:  Role "8.8.8.8 x" does not exist.
+	Connection matched file "/tmp/live/pg/pg_hba.conf" line 2: "host all all 127.0.0.1/32 scram-sha-256"
+2026-12-12 20:25:18.746 PST [5073] [unknown]@[unknown] LOG:  connection received: host=127.0.0.1 port=52634
+2026-12-12 20:25:18.750 PST [5073] 8.8.8.8(1) [1] x@postgres FATAL:  password authentication failed for user "8.8.8.8(1) [1] x"
+2026-12-12 20:25:18.750 PST [5073] 8.8.8.8(1) [1] x@postgres DETAIL:  Role "8.8.8.8(1) [1] x" does not exist.
+	Connection matched file "/tmp/live/pg/pg_hba.conf" line 2: "host all all 127.0.0.1/32 scram-sha-256"
+2026-12-12 20:25:18.774 PST [5075] [unknown]@[unknown] LOG:  connection received: host=127.0.0.1 port=52640
+2026-12-12 20:25:18.779 PST [5075] postgres@postgres FATAL:  password authentication failed for user "postgres"
+2026-12-12 20:25:18.779 PST [5075] postgres@postgres DETAIL:  Connection matched file "/tmp/live/pg/pg_hba.conf" line 2: "host all all 127.0.0.1/32 scram-sha-256"
+2026-12-12 20:25:18.803 PST [5077] [unknown]@[unknown] LOG:  connection received: host=127.0.0.1 port=52644
+2026-12-12 20:25:18.807 PST [5077] nosuch@postgres FATAL:  password authentication failed for user "nosuch"
+2026-12-12 20:25:18.807 PST [5077] nosuch@postgres DETAIL:  Role "nosuch" does not exist.
+	Connection matched file "/tmp/live/pg/pg_hba.conf" line 2: "host all all 127.0.0.1/32 scram-sha-256"
+2026-12-12 20:25:18.829 PST [5079] [unknown]@[unknown] LOG:  connection received: host=127.0.0.1 port=52654
+2026-12-12 20:25:18.834 PST [5079] postgres@d" FATAL:  password authentication failed FATAL:  password authentication failed for user "postgres"
+2026-12-12 20:25:18.834 PST [5079] postgres@d" FATAL:  password authentication failed DETAIL:  Connection matched file "/tmp/live/pg/pg_hba.conf" line 2: "host all all 127.0.0.1/32 scram-sha-256"

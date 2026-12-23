@@ -1,0 +1,20 @@
+__pycache__/
+*.py[cod]
+*.egg-info/
+.eggs/
+build/
+dist/
+.venv/
+venv/
+.pytest_cache/
+.ruff_cache/
+.coverage
+htmlcov/
+
+# generated training data (see scripts/generate_seed_dataset.py)
+/data/
+
+# never commit real secrets
+secrets.toml
+*.key
+.env

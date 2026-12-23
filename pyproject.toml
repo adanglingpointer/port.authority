@@ -1,0 +1,78 @@
+[build-system]
+requires = ["setuptools>=77", "wheel"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "port-authority"
+version = "0.1.0"
+description = "port.authority: an AI-assisted, all-ports intrusion filter for Linux (nftables + NFQUEUE + inline ML + bring-your-own-LLM review)"
+readme = "README.md"
+license = "Apache-2.0"
+license-files = ["LICENSE", "NOTICE"]
+requires-python = ">=3.9"
+authors = [{ name = "port.authority contributors" }]
+keywords = ["firewall", "ids", "ips", "nftables", "nfqueue", "security", "llm", "waf"]
+classifiers = [
+    "Development Status :: 3 - Alpha",
+    "Environment :: No Input/Output (Daemon)",
+    "Intended Audience :: System Administrators",
+    "Operating System :: POSIX :: Linux",
+    "Programming Language :: Python :: 3",
+    "Topic :: Security",
+    "Topic :: System :: Networking :: Firewalls",
+]
+dependencies = ["tomli>=2.0; python_version < '3.11'"]
+
+[project.optional-dependencies]
+nfqueue = ["NetfilterQueue>=1.1"]
+dev = ["pytest>=7", "ruff>=0.4", "mypy>=1.10", "pyyaml>=6", "jsonschema>=4", "kubernetes-validate>=1.28"]
+
+[project.urls]
+Homepage = "https://github.com/YOUR_GITHUB_USER/port-authority"
+Issues = "https://github.com/YOUR_GITHUB_USER/port-authority/issues"
+
+[project.scripts]
+port-authority = "port_authority.cli:main"
+
+[tool.setuptools.packages.find]
+where = ["src"]
+
+[tool.setuptools.package-data]
+port_authority = ["models/*.json.gz", "web/*.html", "web/*.js", "web/*.css", "data/*.jar"]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+addopts = "-q"
+markers = ["damaged_state: the test damages state files on purpose (see tests/conftest.py)"]
+
+[tool.ruff]
+line-length = 130
+target-version = "py39"
+
+[tool.ruff.lint]
+select = ["E", "F", "W", "B", "UP", "S"]
+ignore = [
+    "S101",  # assert in tests
+    "S603",  # subprocess without shell is intentional (nft)
+    "S607",  # 'nft' resolved via PATH is intentional
+    "UP007", # keep Optional[...] for py3.9 readability
+    "UP006", "UP035", "UP045",
+    "B008",
+]
+
+[tool.ruff.lint.per-file-ignores]
+"tests/*" = ["S", "B"]
+"tests/test_threat_features.py" = ["S", "B", "E501"]  # verbatim Suricata rules
+"scripts/*" = ["S311", "E501", "UP031"]
+"src/port_authority/engine/seed_data.py" = ["S311", "E501", "UP031"]  # data tables
+"src/port_authority/sca.py" = ["S108"]  # checks how /tmp is mounted; nothing is written there
+"src/port_authority/hotpatch.py" = ["S108"]  # /tmp inside the target process, opened O_NOFOLLOW via a dir fd
+
+# Type checking (CI runs `mypy`): every module is checked, with no exemption list. A "# type: ignore[code]"
+# needs the code and is reported once it is no longer needed.
+[tool.mypy]
+files = ["src/port_authority"]
+ignore_missing_imports = true
+check_untyped_defs = true
+warn_unused_ignores = true
+enable_error_code = ["ignore-without-code"]

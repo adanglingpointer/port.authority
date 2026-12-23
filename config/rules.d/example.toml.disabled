@@ -1,0 +1,20 @@
+# Example custom rules. Rename to *.toml (in /etc/port-authority/rules.d/) to enable,
+# then: sudo port-authority reload
+#
+# Patterns are Python regular expressions, matched case-insensitively against the
+# normalized payload (URL/HTML-decoded, lowercased, SQL comments removed).
+# score: 90+ blocks on its own in enforce mode; 50-89 sends the event to review.
+
+[[rule]]
+id = "LOCAL-0001"
+name = "Probe for legacy admin panel"
+category = "recon"
+score = 70
+pattern = '/(old-admin|admin-backup)/'
+
+[[rule]]
+id = "LOCAL-0002"
+name = "Exploit for in-house app CVE"
+category = "exploit"
+score = 95
+pattern = '/api/v1/export\?.*template=\.\./'

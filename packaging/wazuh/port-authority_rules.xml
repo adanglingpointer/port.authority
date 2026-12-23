@@ -1,0 +1,66 @@
+<!--
+  port.authority alerts in Wazuh.
+
+  1. port.authority: write JSON lines (this is the default [[export]] format):
+       [[export]]
+       type = "jsonl"
+       path = "/var/log/port-authority/events.jsonl"
+  2. Wazuh agent (/var/ossec/etc/ossec.conf): add the <localfile> block from localfile.xml
+  3. Wazuh manager: copy this file to /var/ossec/etc/rules/port-authority_rules.xml and restart the manager.
+     Wazuh's built-in JSON decoder reads the lines; no custom decoder is needed.
+
+  Rule ids 100700-100719 are in the custom range. Change them if they clash with your own rules.
+  CI (job wazuh-rules) runs these through wazuh-logtest in a Wazuh 4.9 manager; on another version, check
+  with /var/ossec/bin/wazuh-logtest first.
+-->
+<group name="port-authority,ids,">
+
+  <rule id="100700" level="0">
+    <decoded_as>json</decoded_as>
+    <field name="product" type="pcre2">^port\.authority$</field>
+    <description>port.authority record</description>
+  </rule>
+
+  <!-- detections -->
+  <rule id="100701" level="4">
+    <if_sid>100700</if_sid>
+    <field name="type">^event$</field>
+    <description>port.authority: $(sensor) flagged $(src_ip) (score $(score), $(action))</description>
+    <group>port_authority_event,</group>
+  </rule>
+
+  <rule id="100702" level="7">
+    <if_sid>100701</if_sid>
+    <field name="action" type="pcre2">^would-block$</field>
+    <description>port.authority (monitor mode): would have blocked $(src_ip) (score $(score))</description>
+  </rule>
+
+  <rule id="100703" level="10">
+    <if_sid>100701</if_sid>
+    <field name="action" type="pcre2">(dropped|banned|limited|throttled)</field>
+    <description>port.authority blocked $(src_ip) (score $(score), $(sensor))</description>
+    <group>active_response,</group>
+  </rule>
+
+  <rule id="100704" level="12">
+    <if_sid>100701</if_sid>
+    <field name="sensor" type="pcre2">^(ebpf|memory|runtime|deception|fim|malware|shield)$</field>
+    <description>port.authority: host-level detection by $(sensor)</description>
+    <group>host_compromise,</group>
+  </rule>
+
+  <!-- bans and admin actions -->
+  <rule id="100710" level="6">
+    <if_sid>100700</if_sid>
+    <field name="type">^ban$</field>
+    <description>port.authority banned $(ip) ($(reason))</description>
+  </rule>
+
+  <rule id="100711" level="3">
+    <if_sid>100700</if_sid>
+    <field name="type">^audit$</field>
+    <description>port.authority admin action: $(command) by $(user)</description>
+    <group>audit,</group>
+  </rule>
+
+</group>

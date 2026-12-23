@@ -1,0 +1,19 @@
+post_install() {
+  getent group port-authority >/dev/null || groupadd --system port-authority
+  getent group port-authority-admin >/dev/null || groupadd --system port-authority-admin
+  chgrp port-authority /etc/port-authority /etc/port-authority/config.toml
+  chmod 0750 /etc/port-authority
+  [ -f /etc/port-authority/secrets.toml ] || install -m600 /usr/share/port-authority/secrets.toml.example /etc/port-authority/secrets.toml
+  install -d -m0750 /var/lib/port-authority
+  echo "port.authority installed in MONITOR mode. Next: sudo port-authority doctor; sudo systemctl enable --now port-authority"
+}
+
+post_upgrade() {
+  systemctl daemon-reload
+  systemctl try-restart port-authority
+}
+
+pre_remove() {
+  systemctl disable --now port-authority 2>/dev/null || true
+  printf 'table inet port_authority\ndelete table inet port_authority\n' | nft -f - 2>/dev/null || true
+}

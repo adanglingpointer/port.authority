@@ -1,0 +1,7 @@
+apiVersion: v1
+kind: Namespace
+metadata:
+  name: port-authority
+  labels:
+    # The DaemonSet needs host networking and NET_ADMIN to manage the node's nftables
+    pod-security.kubernetes.io/enforce: privileged

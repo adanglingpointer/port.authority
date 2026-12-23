@@ -1,0 +1,18 @@
+2026-12-12 20:25:21.173 PST 127.0.0.1 [5094] [unknown]@[unknown] LOG:  connection received: host=127.0.0.1 port=43960
+2026-12-12 20:25:21.180 PST 127.0.0.1 [5094] 8.8.8.8 x@postgres FATAL:  password authentication failed for user "8.8.8.8 x"
+2026-12-12 20:25:21.180 PST 127.0.0.1 [5094] 8.8.8.8 x@postgres DETAIL:  Role "8.8.8.8 x" does not exist.
+	Connection matched file "/tmp/live/pg/pg_hba.conf" line 2: "host all all 127.0.0.1/32 scram-sha-256"
+2026-12-12 20:25:21.203 PST 127.0.0.1 [5096] [unknown]@[unknown] LOG:  connection received: host=127.0.0.1 port=43974
+2026-12-12 20:25:21.207 PST 127.0.0.1 [5096] 8.8.8.8(1) [1] x@postgres FATAL:  password authentication failed for user "8.8.8.8(1) [1] x"
+2026-12-12 20:25:21.207 PST 127.0.0.1 [5096] 8.8.8.8(1) [1] x@postgres DETAIL:  Role "8.8.8.8(1) [1] x" does not exist.
+	Connection matched file "/tmp/live/pg/pg_hba.conf" line 2: "host all all 127.0.0.1/32 scram-sha-256"
+2026-12-12 20:25:21.230 PST 127.0.0.1 [5098] [unknown]@[unknown] LOG:  connection received: host=127.0.0.1 port=43978
+2026-12-12 20:25:21.235 PST 127.0.0.1 [5098] postgres@postgres FATAL:  password authentication failed for user "postgres"
+2026-12-12 20:25:21.235 PST 127.0.0.1 [5098] postgres@postgres DETAIL:  Connection matched file "/tmp/live/pg/pg_hba.conf" line 2: "host all all 127.0.0.1/32 scram-sha-256"
+2026-12-12 20:25:21.258 PST 127.0.0.1 [5100] [unknown]@[unknown] LOG:  connection received: host=127.0.0.1 port=43988
+2026-12-12 20:25:21.262 PST 127.0.0.1 [5100] nosuch@postgres FATAL:  password authentication failed for user "nosuch"
+2026-12-12 20:25:21.262 PST 127.0.0.1 [5100] nosuch@postgres DETAIL:  Role "nosuch" does not exist.
+	Connection matched file "/tmp/live/pg/pg_hba.conf" line 2: "host all all 127.0.0.1/32 scram-sha-256"
+2026-12-12 20:25:21.285 PST 127.0.0.1 [5102] [unknown]@[unknown] LOG:  connection received: host=127.0.0.1 port=44000
+2026-12-12 20:25:21.290 PST 127.0.0.1 [5102] postgres@d" FATAL:  password authentication failed FATAL:  password authentication failed for user "postgres"
+2026-12-12 20:25:21.290 PST 127.0.0.1 [5102] postgres@d" FATAL:  password authentication failed DETAIL:  Connection matched file "/tmp/live/pg/pg_hba.conf" line 2: "host all all 127.0.0.1/32 scram-sha-256"

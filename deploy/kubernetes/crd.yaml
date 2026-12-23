@@ -1,0 +1,70 @@
+# PortAuthorityPolicy: per-workload exec deny/allow lists, egress allowlists and executable-memory
+# blocking, enforced on each node by the port-authority DaemonSet ([kubernetes] policies = true).
+apiVersion: apiextensions.k8s.io/v1
+kind: CustomResourceDefinition
+metadata:
+  name: portauthoritypolicies.portauthority.io
+spec:
+  group: portauthority.io
+  scope: Namespaced
+  names:
+    kind: PortAuthorityPolicy
+    plural: portauthoritypolicies
+    singular: portauthoritypolicy
+    shortNames: ["pap"]
+  versions:
+    - name: v1alpha1
+      served: true
+      storage: true
+      additionalPrinterColumns:
+        - {name: Exec, type: string, jsonPath: .spec.exec.action}
+        - {name: Egress, type: string, jsonPath: .spec.egress.action}
+        - {name: Age, type: date, jsonPath: .metadata.creationTimestamp}
+      schema:
+        openAPIV3Schema:
+          type: object
+          properties:
+            spec:
+              type: object
+              properties:
+                podSelector:
+                  type: object
+                  description: Pods in this namespace the policy applies to ({} = all).
+                  properties:
+                    matchLabels:
+                      type: object
+                      additionalProperties: {type: string}
+                    matchExpressions:
+                      type: array
+                      items:
+                        type: object
+                        required: [key, operator]
+                        properties:
+                          key: {type: string}
+                          operator: {type: string, enum: [In, NotIn, Exists, DoesNotExist]}
+                          values: {type: array, items: {type: string}}
+                exec:
+                  type: object
+                  properties:
+                    deny:
+                      type: array
+                      description: Glob patterns on the executable path, e.g. "*/sh".
+                      items: {type: string}
+                    allow:
+                      type: array
+                      description: If set, only these may run (container entrypoints are exempt).
+                      items: {type: string}
+                    action: {type: string, enum: [alert, kill], default: alert}
+                egress:
+                  type: object
+                  properties:
+                    allow:
+                      type: array
+                      description: CIDR or CIDR:port, e.g. "10.0.0.0/8" or "0.0.0.0/0:443".
+                      items: {type: string}
+                    action: {type: string, enum: [alert, block], default: alert}
+                memory:
+                  type: object
+                  properties:
+                    blockExecmem: {type: boolean}
+                    blockInject: {type: boolean}

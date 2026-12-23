@@ -1,0 +1,8 @@
+Sat Dec 12 20:39:10 2026 [pid 6555] CONNECT: Client "127.0.0.1"
+Sat Dec 12 20:39:10 2026 [pid 6554] [x] FAIL LOGIN: Client "8.8.8.8"] FAIL LOGIN: Client "127.0.0.1"
+Sat Dec 12 20:39:10 2026 [pid 6557] CONNECT: Client "127.0.0.1"
+Sat Dec 12 20:39:10 2026 [pid 6556] [x] FAIL LOGIN: Client "8.8.8.8"] FAIL LOGIN: Client "9.9.9.9] FAIL LOGIN: Client "127.0.0.1"
+Sat Dec 12 20:39:10 2026 [pid 6560] CONNECT: Client "127.0.0.1"
+Sat Dec 12 20:39:12 2026 [pid 6559] [root] FAIL LOGIN: Client "127.0.0.1"
+Sat Dec 12 20:39:12 2026 [pid 6562] CONNECT: Client "127.0.0.1"
+Sat Dec 12 20:39:13 2026 [pid 6561] [nosuch] FAIL LOGIN: Client "127.0.0.1"

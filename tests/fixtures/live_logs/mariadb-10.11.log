@@ -1,0 +1,5 @@
+2026-12-12 20:24:13 4 [Warning] Access denied for user 'x'@'8.8.8.8'@'127.0.0.1'
+2026-12-12 20:24:13 5 [Warning] Access denied for user 'x'@'8.8.8.8' (using password: YES)'@'127.0.0.1'
+2026-12-12 20:24:13 6 [Warning] Access denied for user 'app'@'127.0.0.1' (using password: YES)
+2026-12-12 20:24:13 7 [Warning] Access denied for user 'nosuch'@'127.0.0.1'
+2026-12-12 20:24:13 8 [Warning] Access denied for user 'nopass'@'8.8.8.8'@'127.0.0.1' (using password: NO)

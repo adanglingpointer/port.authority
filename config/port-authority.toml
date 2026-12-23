@@ -1,0 +1,830 @@
+# port.authority configuration
+# Installed to /etc/port-authority/config.toml. Validate with: port-authority check-config
+# Apply changes with: sudo port-authority reload   (or: sudo systemctl reload port-authority)
+#
+# API keys do NOT go in this file. Use: sudo port-authority llm set-key <provider>
+
+[general]
+# "monitor" logs what *would* be blocked; "enforce" drops and bans.
+# Start in monitor mode, review `port-authority events` for a few days, then switch.
+mode = "monitor"
+log_level = "info"                       # debug | info | warning | error
+state_dir = "/var/lib/port-authority"    # lists.json, events.db, runtime.json
+socket_path = "/run/port-authority/control.sock"
+event_retention = "14d"
+log_threshold = 40                       # store events scoring at least this
+# Resource profile: "auto" turns the heavier scanners down on small servers (about 1 GB RAM or less, or one
+# CPU with 2 GB or less). "full" and "lite" force it. Settings you set yourself are never changed. docs/ai.md
+profile = "auto"
+# A flagged request is kept as an excerpt, and requests carry other people's credentials. What looks like one
+# (session cookie, bearer token, password, card number) is masked before the excerpt is stored, exported or sent
+# in an alert; what looks like an attack stays readable.
+redact_events = true
+# SQLite's structure check on events.db while running. A damaged file is replaced without a restart and what can
+# still be read is copied across (docs/resilience.md). "0" = never.
+db_check_interval = "24h"
+# Alert when the filesystem of state_dir has less free space than this (MB). 0 = off.
+min_free_mb = 100
+# Read-only accounts (viewer role): seconds of command time each may use per minute, and commands each may
+# run at once. Beyond that the account is told to wait; admins are not limited. 0 = no limit.
+viewer_seconds_per_minute = 20
+viewer_parallel = 4
+
+[firewall]
+enabled = true
+table = "port_authority"                 # port.authority only ever touches this nftables table
+# Which inbound ports to inspect: "all", or a list like [22, 80, 443, "8000-8100"]
+ports = "all"
+protocols = ["tcp", "udp"]
+# Only the first N packets of each new inbound connection are sent to userspace.
+# Bulk traffic never leaves the kernel.
+inspect_packets_per_conn = 8
+queue_num = 0
+queue_max_len = 8192
+# true  = if the daemon is down, inspected traffic passes (recommended)
+# false = if the daemon is down, inspected traffic is DROPPED (can lock you out)
+fail_open = true
+ban_duration = "1h"                      # automatic bans expire after this
+# Bans held at once. An attacker with many addresses decides how many bans there are, so there is a ceiling:
+# when it is reached, the bans closest to expiring are dropped to make room, and you are alerted.
+max_bans = 100000
+# An IPv6 ban covers the source's whole /64 (one customer usually has at least that, and can use any address in
+# it). Local addresses (fd00::/8, fe80::/10) and any /64 holding an allowlisted or never_ban address are still
+# banned one address at a time. 128 = always one address at a time. 48 to 64 are accepted.
+ipv6_ban_prefix = 64
+priority = -10                           # runs just before the standard filter hook (0)
+# Also enforce allow/deny/ban/intel/geo on routed traffic (Docker/Kubernetes/VMs behind this host)
+protect_forwarded = false
+
+[lists]
+# Allowlisted sources skip inspection entirely and can never be banned.
+# ADD YOUR ADMIN / VPN / MONITORING ADDRESSES HERE before enabling enforce mode.
+allow = ["127.0.0.0/8", "::1/128"]
+# Always dropped (in addition to anything added with `port-authority deny add`).
+deny = []
+# Never banned automatically (by the engine or the LLM), even if they misbehave.
+never_ban = ["127.0.0.0/8", "::1/128", "10.0.0.0/8", "172.16.0.0/12", "192.168.0.0/16", "fc00::/7"]
+# Safety net against typos like "0.0.0.0/0" in deny lists (override per entry with --force)
+min_deny_prefix_v4 = 8
+min_deny_prefix_v6 = 16
+
+[engine]
+block_threshold = 90      # score >= this: drop the packet and ban the source (enforce mode)
+review_threshold = 50     # score >= this (and below block): send to LLM review if enabled
+auto_ban = true
+# A source address is proven only by a completed TCP handshake. Evidence from packets whose source can be
+# forged (UDP, a TCP SYN) drops those packets but does not ban the address: otherwise anyone could get any
+# address banned with one packet sent in its name. true = ban on such evidence too. docs/threat-model.md
+ban_unverified_sources = false
+rules_enabled = true
+custom_rules_dir = "/etc/port-authority/rules.d"
+model_enabled = true
+model_path = ""           # empty = bundled seed model; see `port-authority train`
+model_max_score = 85      # the model alone can trigger review, never a block
+model_max_chars = 1024
+max_payload_bytes = 4096
+# What to do with sources scoring in the review band (between review and block thresholds):
+#   "none"     - log (and send to LLM review if enabled)
+#   "throttle" - also rate-limit their new connections to throttle_rate for throttle_duration (enforce mode)
+review_action = "none"
+throttle_duration = "1h"
+throttle_rate = "6/minute"
+
+[engine.behavior]
+enabled = true
+portscan_ports = 15         # distinct ports from one source...
+portscan_window = "10s"     # ...within this window
+conn_rate_limit = 300       # new connections from one source...
+conn_rate_window = "10s"    # ...within this window
+http_error_limit = 40       # 4xx responses to one source (from web logs)...
+http_error_window = "60s"   # ...within this window
+payload_anomaly = true      # flag binary data on plaintext ports, unusual sizes
+max_tracked_sources = 100000
+
+[sensors.nfqueue]
+enabled = true              # needs the NetfilterQueue python package
+
+# Honeypot: listen on ports nothing legitimate uses; whoever completes a TCP connection is banned.
+# Ports already in use are skipped. If ufw/firewalld is active, allow these ports there too.
+[sensors.honeypot]
+enabled = false
+ports = [23, 2323, 135, 445, 1433, 3389, 5900, 5985]
+bind = "::"                 # dual-stack (IPv4 + IPv6)
+score = 95
+ban_duration = "24h"
+
+# SSH (and optionally Postfix/Dovecot) brute-force detection from the auth log (fail2ban-style).
+# "auto" prefers journald, whose trusted fields cannot be forged by local users with `logger`.
+[sensors.authlog]
+enabled = false
+source = "auto"             # auto | journald | file
+paths = []                  # file mode; default /var/log/auth.log or /var/log/secure
+services = ["sshd"]         # sshd | postfix | dovecot
+max_failures = 5
+window = "10m"
+slow_max_failures = 10      # also ban 10 failures spread over slow_window (paced "low and slow" guessing); 0 = off
+slow_window = "24h"
+invalid_user_weight = 2     # attempts on non-existent usernames count double
+alert_on_success_after_failures = 3   # alert (never ban) when a login succeeds after N failures
+# Extra regexes with a (?P<ip>...) group. Begin with ^ or put the address last and end with $: a pattern
+# that finds "from ADDRESS" anywhere can be answered by a client's user name (docs/scenarios.md).
+custom_patterns = []
+
+# HTTPS is encrypted on the wire, so to inspect HTTPS requests port.authority reads
+# your web server's (already decrypted) access log. Uncomment the one(s) you use.
+#
+# [[sensors.weblog]]
+# path = "/var/log/nginx/access.log"
+# format = "combined"
+# port = 443
+#
+# [[sensors.weblog]]
+# path = "/var/log/apache2/access.log"     # RHEL/Fedora: /var/log/httpd/access_log
+# format = "combined"
+# port = 443
+#
+# Behind Cloudflare or another reverse proxy: log the forwarded visitor address as an extra quoted field after
+# the user agent, and requests from trusted_proxies are judged (and banned) by that address. Without it, a
+# trusted proxy's own address is still inspected but never banned.
+#   nginx:  log_format pa '$remote_addr - $remote_user [$time_local] "$request" $status $body_bytes_sent '
+#                         '"$http_referer" "$http_user_agent" "$http_cf_connecting_ip"';
+#   Apache: LogFormat "%h %l %u %t \"%r\" %>s %O \"%{Referer}i\" \"%{User-Agent}i\" \"%{CF-Connecting-IP}i\"" pa
+# [[sensors.weblog]]
+# path = "/var/log/nginx/access.log"
+# trusted_proxies = ["cloudflare"]         # "cloudflare" = its published ranges; add your own proxies as CIDRs
+# forwarded_field = 1                      # which extra quoted field holds the address
+#
+# JSON logs:
+# [[sensors.weblog]]
+# path = "/var/log/nginx/access.json"
+# format = "json"
+# json_fields = { ip = "remote_addr", request = "request", status = "status", ua = "http_user_agent", forwarded = "http_cf_connecting_ip" }
+#
+# Kubernetes / Docker: a glob over container log files. Runtime wrappers (CRI, Docker JSON) are removed,
+# new pods are followed as they start (every `rescan`), and events name the pod.
+# [[sensors.weblog]]
+# path = "/var/log/containers/ingress-nginx-controller-*_ingress-nginx_controller-*.log"
+# format = "combined"
+# port = 443
+# wrapper = "auto"                         # auto | cri | docker | none
+# rescan = "10s"
+
+[llm]
+# Asynchronous second opinion on borderline events. Never in the packet path.
+enabled = false
+# anthropic | openai | gemini | ollama | openai_compatible
+provider = "anthropic"
+# Leave empty for the provider default (anthropic: claude-haiku-5-5, ollama: llama3.1).
+# openai / gemini / openai_compatible: set a current model name from your provider.
+model = ""
+# Only needed for ollama on another host or openai_compatible
+# (e.g. "https://openrouter.ai/api/v1", "http://127.0.0.1:8000/v1").
+base_url = ""
+timeout = 20
+
+# ---- Cost guard: hard limits on LLM usage --------------------------------------------------
+# Every LLM call (reviews, digests, ask, investigate, virtual patches, active learning) passes
+# through one budget. When a limit is reached, calls are refused BEFORE anything is sent, and
+# detection carries on without the LLM. An attack flood cannot turn into an API bill.
+max_requests_per_minute = 20
+daily_request_budget = 2000
+max_input_tokens = 3000        # longer prompts are truncated before sending
+max_output_tokens = 400        # the reply limit sent to the provider
+daily_token_budget = 300000    # input + output tokens per day
+monthly_token_budget = 5000000
+# Optional money limit. Set both prices (USD per million tokens, from your provider's price
+# page) to enable it; the guard then refuses calls that could take the month over the limit.
+monthly_cost_limit = 0.0
+price_per_million_input = 0.0
+price_per_million_output = 0.0
+per_source_hourly_requests = 3 # one attacker cannot use up the budget (background reviews)
+interactive_reserve = 0.2      # share of the daily budget kept for admins (ask/investigate/test)
+breaker_errors = 5             # consecutive provider errors that open the circuit breaker...
+breaker_cooldown = "10m"       # ...for this long (no retries hammering a failing API)
+budget_alert_percent = [50, 80, 100]   # "llm_budget" alerts at these percentages
+# Manual controls:  port-authority llm usage | pause | resume | reset-breaker
+# Let a confident "malicious" verdict ban the source (enforce mode only). Off by default.
+auto_block = false
+auto_block_confidence = 0.9
+review_blocked = false      # also send already-blocked events (for explanations; costs more)
+send_payload = true         # false = send metadata only
+send_source_ip = false      # the LLM does not need the IP to judge the payload
+redact = true               # strip Authorization, cookies, passwords, tokens, card numbers
+max_payload_chars = 2000
+cache_ttl = "1h"            # identical payloads reuse the previous verdict
+
+[auth]
+# Root (sudo) can do everything. Members of admin_group can change lists and mode.
+# Members of viewer_group can read status, lists and events.
+admin_group = "port-authority-admin"
+viewer_group = "port-authority"
+# true = admin-group members are read-only unless they use sudo
+require_sudo_for_admin = false
+# These always require root, regardless of group membership
+root_only_commands = ["llm.set_key", "llm.delete_key", "firewall.teardown"]
+
+# ---------------------------------------------------------------------------------------------
+# Repeat offenders get longer bans: 1st ban 1h, 2nd 24h, 3rd+ 7d; after 4 bans within 30 days the
+# address moves to the deny list permanently. Applies to automatic bans only.
+[escalation]
+enabled = true
+durations = ["1h", "24h", "7d"]
+permanent_after = 4         # 0 = never escalate to permanent
+window = "30d"
+
+# Threat-intelligence blocklists, refreshed automatically and loaded into kernel sets.
+# Presets: spamhaus_drop, firehol_level1, feodo_c2 (botnet C2; also used by outbound monitoring)
+[intel]
+enabled = false
+feeds = ["spamhaus_drop"]
+refresh = "12h"
+max_entries = 300000
+# [[intel.custom]]
+# name = "my_list"
+# url = "https://example.com/blocklist.txt"       # or file:///etc/port-authority/my_list.txt
+# format = "auto"                                 # auto | plain | json | dshield
+# direction = "inbound"                           # inbound | outbound | both
+# refresh = "12h"                                 # per feed (default: intel.refresh)
+#
+# A CrowdSec Console "Raw IP List" integration (your account's blocklists). The password stays in
+# secrets.toml: sudo port-authority secret set integrations crowdsec_raw   (enter "username:password")
+# [[intel.custom]]
+# name = "crowdsec_raw"
+# url = "https://admin.api.crowdsec.net/v1/integrations/<INTEGRATION_ID>/content"
+# auth_secret = "crowdsec_raw"
+# refresh = "24h"                                 # the free tier allows one pull a day
+
+# Use the ban decisions of a CrowdSec engine you run, as a bouncer (read-only). docs/crowdsec.md
+#   sudo cscli bouncers add port-authority
+#   sudo port-authority secret set integrations crowdsec_bouncer_key
+[crowdsec]
+enabled = false
+lapi_url = "http://127.0.0.1:8080"   # plain http only to loopback; https:// otherwise
+interval = "30s"
+origins = []                          # empty = all; e.g. ["crowdsec", "cscli", "CAPI", "lists"]
+max_entries = 300000
+timeout = 20
+
+# Country and network-operator (ASN) rules. Data: ipverse (countries) and RIPEstat (ASNs).
+[geo]
+enabled = false
+block_countries = []        # two-letter codes, e.g. ["xx", "yy"]
+block_asns = []             # e.g. [64500]
+allow_only_countries = []   # e.g. ["ph"]: only these countries may reach allow_only_ports
+allow_only_ports = [22]     # TCP ports the allow-only rule applies to (allowlisted IPs always pass)
+refresh = "7d"
+mmdb_path = ""              # optional GeoLite2/DB-IP .mmdb for country on every event (pip install maxminddb)
+
+# DoS guard: per-source cap on open connections (contains Slowloris from one address), per-source limit on
+# new connections, and an alert during SYN floods. Counts only in monitor mode. docs/dos.md
+[dos]
+enabled = true
+mode = "auto"                  # auto: count in monitor/selective, drop in enforce | count | block
+max_connections = 100          # open TCP connections one source may hold; 0 = no cap
+syn_rate = "100/second"        # new TCP connections one source may open; "" = no limit
+syn_burst = 200
+ports = "all"                  # or a list: [80, 443, "8000-8100"]
+exclude_ports = []
+# Never limited (plus loopback, the allow list and [proxy] trusted_proxies). Add the public ranges of a CDN,
+# load balancer or NAT gateway that carries many clients.
+exempt_networks = ["10.0.0.0/8", "172.16.0.0/12", "192.168.0.0/16", "169.254.0.0/16", "fc00::/7", "fe80::/10"]
+exempt_trusted_proxies = true
+ipv6_prefix = 64               # IPv6 sources are counted per /64
+syn_flood_alert = true
+syn_flood_threshold = 500      # SYN cookies (or queue drops) within one poll_interval
+poll_interval = "15s"
+
+# Stricter per-port rate limits on new connections, enforced in the kernel.
+# [[ratelimit]]
+# ports = [22]
+# rate = "10/minute"
+# burst = 5
+# [[ratelimit]]
+# ports = [80, 443]
+# rate = "300/minute"
+# burst = 100
+
+# Kernel fast path for blocked sources (deny, bans, intel, geo):
+#   "nft-ingress" - netdev ingress hook, before conntrack and routing
+#   "xdp"         - EXPERIMENTAL: drop in the NIC driver. Needs bpftool, the compiled object
+#                   (scripts/install.sh --with-xdp) and the xdp.conf systemd drop-in.
+[fastpath]
+mode = "off"
+interfaces = []             # e.g. ["eth0"]
+xdp_mode = "native"         # native | generic (generic works on any NIC, slower)
+
+# TLS client fingerprints (JA4). See the most common ones with: port-authority ja4
+[ja4]
+enabled = true
+block = []                  # fingerprints to block outright (score 95)
+flag = []                   # fingerprints to flag for review
+flag_score = 60
+
+# Notice a compromised machine calling home: known C2 servers, web-server users opening
+# reverse shells, outbound scanning. "block" also drops these (in enforce mode).
+[outbound]
+enabled = false
+mode = "monitor"            # monitor | block
+queue_num = 1
+protocols = ["tcp"]
+service_users = ["www-data", "nginx", "apache", "http", "nobody"]
+service_allowed_ports = [53, 80, 443, 123]
+suspicious_ports = [1337, 4444, 5555, 6666, 6667, 31337, 9001, 9050]
+fanout_limit = 50           # distinct destinations per user per minute
+block_duration = "24h"
+
+# ---------------------------------------------------------------------------------------------
+# Alerts. Webhook URLs and tokens are secrets: store them with
+#   sudo port-authority secret set alert_secrets <name>
+# and reference them with secret = "<name>".
+[alerts]
+enabled = false
+min_score = 90              # "high_score" alerts for unbanned events at or above this
+events = ["ban", "honeypot", "auth_bruteforce", "auth_success_after_failures", "outbound",
+          "llm_malicious", "intel_error", "digest", "fleet_error", "llm_budget", "runtime", "deception",
+          "incident", "campaign", "patch_proposed", "dns", "cve", "playbook"]
+rate_limit_per_minute = 10
+# [[alerts.channels]]
+# type = "slack"            # slack | discord | ntfy | telegram | email | webhook
+# secret = "slack_ops"
+# [[alerts.channels]]
+# type = "ntfy"
+# topic = "my-server-alerts-9f3k2"    # url = "https://ntfy.example.com" for self-hosted
+# [[alerts.channels]]
+# type = "telegram"
+# secret = "telegram_bot"             # bot token
+# chat_id = "-1001234567890"
+# [[alerts.channels]]
+# type = "email"
+# smtp_host = "smtp.example.com"
+# smtp_port = 587
+# smtp_user = "alerts@example.com"
+# secret = "smtp_password"
+# mail_from = "alerts@example.com"
+# mail_to = ["ops@example.com"]
+# events = ["digest", "outbound", "auth_success_after_failures"]   # per-channel filter
+
+# SIEM export (Splunk, Elastic, Sentinel, QRadar, Graylog ...)
+# [[export]]
+# type = "jsonl"                                   # tail with Filebeat / Vector / Fluent Bit
+# path = "/var/log/port-authority/events.jsonl"
+# [[export]]
+# type = "syslog"
+# address = "udp://siem.internal:514"              # or tcp://host:port, or /dev/log
+# format = "cef"                                   # json | cef
+
+# Prometheus metrics at http://<listen>/metrics (Grafana dashboard: packaging/grafana/)
+[metrics]
+enabled = false
+listen = "127.0.0.1:9877"
+allow = ["127.0.0.0/8", "::1/128"]
+
+# Daily plain-English digest, delivered through the alert channels ("digest" event).
+[digest]
+enabled = true              # daily summary: bans and why, near misses, attack types seen for the first time
+time = "08:00"              # local time
+hours = 24
+use_llm = true              # if [llm] is enabled; otherwise a template summary
+
+# Feedback loop: confident LLM verdicts become training data (port-authority train --feedback).
+[feedback]
+collect_llm_labels = true
+llm_label_confidence = 0.9
+# LLM "benign" labels wait for an admin before they can train the model: port-authority feedback pending
+llm_benign_needs_review = true
+
+# Local web dashboard. Log in with: port-authority dashboard login
+[dashboard]
+enabled = false
+listen = "127.0.0.1:9878"   # use an SSH tunnel for remote access, or set TLS below
+tls_cert = ""
+tls_key = ""
+session_ttl = "12h"
+allow = ["127.0.0.0/8", "::1/128"]
+
+# Fleet mode: share bans between servers. Same key on every node:
+#   sudo port-authority fleet set-key --generate   (then --stdin on the others)
+[fleet]
+enabled = false
+node_name = ""              # default: hostname
+listen = "0.0.0.0:9879"
+peers = []                  # e.g. ["https://web-2.internal:9879"]
+allowed_sources = []        # peer addresses allowed to connect, e.g. ["10.0.0.0/24"]
+share_bans = true
+accept_bans = true
+max_bans_per_minute = 120
+max_ban_duration = "7d"
+tls_cert = ""
+tls_key = ""
+ca_file = ""
+sync_interval = "10m"
+
+# =============================================================================================
+# Advanced features. All are off by default unless noted; enable what you need.
+# =============================================================================================
+
+# Runtime exploit detection: watches every process start (kernel process-events connector).
+# A web server or database spawning a shell or curl almost always means remote code execution.
+# For full attribution under systemd, install the host-defense drop-in (installer --with-host-defense).
+[runtime]
+enabled = false
+# Network services whose children are watched (defaults shown; add your own app servers):
+# service_processes = ["nginx", "apache2", "httpd", "php-fpm*", "php-cgi*", "lsphp*", "java", "node",
+#     "tomcat*", "mysqld", "mariadbd", "postgres", "redis-server", "mongod", "memcached", "named", "exim*",
+#     "vsftpd", "proftpd", "dovecot", "smtpd", "uwsgi", "gunicorn*", "puma*", "unicorn*", "caddy",
+#     "traefik", "haproxy"]
+# service_users = ["www-data", "nginx", "apache", "http", "nobody", "tomcat", "mysql", "postgres", "redis"]
+# Exceptions as "parent:child" globs (e.g. PHP sending mail):
+# allowed = ["php-fpm*:/usr/sbin/sendmail", "postgres:/usr/bin/pg_*", "exim*:/usr/sbin/exim*"]
+score = 95
+temp_exec_score = 80        # any program started from /tmp, /dev/shm, /var/tmp
+# In-memory attacks visible in kernel process events (no new program needed):
+privesc_score = 95          # a non-root process becomes root without exec (kernel / in-process exploit)
+injection_score = 90        # something attaches to a service with ptrace (code injection); debuggers score 45
+masquerade_score = 90       # a user process renames itself to look like a kernel thread or a system daemon
+# Programs that legitimately run from memory (memfd names). Add monitoring agents that do this:
+allowed_memfd = ["runc_cloned*", "crun*", "youki*", "doublemapper*", "containerd-shim*"]
+
+# pa-ebpf: real-time in-memory attack detection in the kernel (see agent/README.md). Catches
+# shellcode making memory executable (even inside JIT runtimes), memory injection/dumping via ptrace,
+# process_vm_* or /proc/<pid>/mem, kernel exploits calling commit_creds, services reading secrets or
+# writing persistence files, and unusual connections. Needs kernel 5.15+ with BTF and the ebpf.conf
+# systemd drop-in (installer --with-ebpf). Release packages include the agent.
+#   port-authority ebpf [check|relearn]
+[ebpf]
+enabled = false
+binary = ""                 # default: /usr/lib/port-authority/pa-ebpf
+# Kernel-level blocking (needs the BPF LSM: add "bpf" to lsm= on the kernel command line). Denies
+# executable anonymous memory to services that never needed it while learning (never JIT runtimes),
+# and memory access to services from anything except root-run debuggers.
+block = false
+learn_period = "1h"
+sync_interval = "10s"
+sensitive_paths = ["/etc/shadow", "/etc/gshadow", "/etc/sudoers", "/etc/ssh/ssh_host_", "/root/", "/etc/ld.so.preload",
+                   "/etc/cron", "/var/spool/cron", "/etc/systemd/system/", "/lib/systemd/system/", "/etc/profile.d/",
+                   "/var/run/docker.sock", "/run/docker.sock", "/run/containerd/containerd.sock", "/etc/kubernetes/",
+                   "/var/lib/kubelet/", "/proc/kcore", "/dev/mem", "/boot/", "/etc/pam.d/", "/etc/security/"]
+shellcode_score = 95
+execmem_score = 80
+memfd_score = 90
+inject_score = 95
+creds_score = 95
+file_score = 85
+persistence_score = 90
+connect_score = 70
+
+# Fileless / in-memory attack scanner: reads the memory maps of service processes periodically.
+# Flags code mapped from memory (memfd), deleted files or /tmp, injected libraries, LD_PRELOAD,
+# /etc/ld.so.preload changes, new listening ports (bind shells) and writable+executable memory
+# the program never had while learning. Needs the host-defense drop-in for other users' processes.
+#   port-authority memory [scan|relearn]
+[memory]
+enabled = false
+interval = "30s"
+learn_period = "1h"         # unusual-but-legitimate memory layouts are learned per program
+max_processes = 500
+jit_processes = ["java", "node", "nodejs", "dotnet", "mono*", "pypy*", "luajit", "ruby", "php-fpm*", "php-cgi*",
+                 "lsphp*", "chrome*", "chromium*", "firefox*", "electron", "code", "deno", "bun", "qemu*",
+                 "beam.smp", "erl*"]
+memfd_score = 90
+deleted_score = 90
+untrusted_lib_score = 85
+anon_exec_score = 80
+preload_score = 90
+listen_score = 80
+check_listening = true
+
+# Deception: decoy URLs nobody legitimate requests, canary credentials and decoy files.
+#   port-authority deception generate          create canary credentials
+#   port-authority deception plant /root/.db-backup.cnf   write a decoy file and watch it
+[deception]
+enabled = false
+decoy_paths = ["/.env.backup", "/db_backup_2019.sql", "/admin-portal-old/", "/phpmyadmin-old/"]
+score = 95                  # decoy URL requested, decoy file opened
+credential_score = 98       # canary username/password/API key used anywhere
+
+# Attack-chain correlation: recon -> exploit -> access -> post-exploitation, per source.
+[correlation]
+enabled = true
+window = "24h"
+post_exploit_window = "120s"   # runtime/deception events are linked to exploits this recent
+ban_on_post_exploit = true     # the linked source is banned (enforce mode)
+
+# Campaigns: the same payload shape from many sources at once (botnets).
+[campaigns]
+enabled = true
+min_sources = 5
+window = "1h"
+ttl = "7d"
+min_score = 50
+score = 92                  # later sources sending that shape are blocked on their first request
+
+# LLM-written virtual patches, validated (ReDoS-safe, no false positives on benign traffic)
+# and held for approval:  port-authority patch ls | approve VP-1 | reject VP-1
+[patches]
+enabled = false
+auto_propose = true            # when the LLM is confident something is malicious and no rule matched
+auto_approve = false
+max_proposals_per_day = 10
+validation_logs = []           # your access logs: extra benign traffic to validate against
+max_false_positives = 0
+ttl = "30d"
+
+# Active learning: the LLM labels requests the inline model is unsure about (within the budget);
+# `port-authority model retrain` only promotes a model that is not worse on held-out data.
+[active_learning]
+enabled = false
+uncertainty_low = 0.35
+uncertainty_high = 0.65
+max_per_day = 50
+auto_retrain = false
+retrain_interval = "7d"
+min_new_samples = 50
+
+# Suricata / Emerging Threats rules, translated to port.authority signatures.
+#   port-authority rules import https://rules.emergingthreats.net/open/suricata-7.0.3/emerging-all.rules.tar.gz
+[suricata]
+enabled = false
+sources = []                   # refreshed every update_interval
+categories = ["WEB_SERVER", "WEB_SPECIFIC_APPS", "EXPLOIT", "SCAN", "CURRENT_EVENTS", "SHELLCODE",
+              "SQL", "DOS", "WORM", "ATTACK_RESPONSE", "USER_AGENTS"]
+min_score = 0
+max_rules = 30000
+update_interval = "24h"
+disabled_sids = []
+
+# Client fingerprints (HTTP header order, TCP SYN): spots scripts pretending to be browsers.
+[fingerprints]
+enabled = true
+tcp_syn = true                 # turn OFF behind a CDN/load balancer (the SYN comes from the proxy)
+mismatch_score = 45
+headless_score = 55
+block = []                     # fingerprints from `port-authority fingerprints` to block
+trust = []
+
+# Outbound DNS monitoring: blocklisted domains, DGA-like names, DNS tunnelling.
+[dns]
+enabled = false
+queue_num = 2
+blocklists = []                # files or https URLs (hosts or plain domain format)
+block_blocklisted = true       # drop the query in enforce mode
+dga_score = 70
+tunnel_score = 80
+blocklist_score = 95
+
+# CVE awareness: installed packages vs OSV + CISA known-exploited list, mapped to open ports.
+# Sends package names and versions to api.osv.dev, nothing else.
+[cve]
+enabled = false
+interval = "24h"
+kev_port_boost = 10            # added to detection scores on ports with known-exploited CVEs
+
+# Playbooks: automatic responses. Destructive actions wait for `port-authority playbook approve`.
+[playbooks]
+enabled = false
+# [[playbooks.rules]]
+# name = "contain web shell"
+# on = ["alert:runtime"]               # "event" and/or "alert:<kind>"
+# min_score = 95
+# actions = ["snapshot", "suspend"]    # ban_ip | kill | suspend | snapshot | run_script | notify
+# approval = "required"                # or "auto"
+# [[playbooks.rules]]
+# name = "ban exploit sources"
+# on = ["event"]
+# min_score = 95
+# contains = "log4shell"
+# actions = ["ban_ip", "notify"]
+# approval = "auto"
+# ban_ttl = "7d"
+
+# Tarpits: hold scanners and brute-forcers on slow, never-ending connections.
+[tarpit]
+enabled = false
+bind = "0.0.0.0"
+ssh_port = 2222
+http_port = 0
+delay = "10s"
+redirect_banned_ssh = []       # e.g. [22]: banned sources connecting to 22 land in the tarpit
+redirect_banned_http = []
+
+# Central console (self-hosted). On the hub machine: `port-authority hub serve`
+[hub]
+listen = "0.0.0.0:9880"
+tls_cert = ""
+tls_key = ""
+community_min_reporters = 3    # an IP is shared only when this many different nodes reported it
+community_min_score = 90
+community_ttl = "7d"
+community_public = false       # true = anyone can download the community feed
+
+# This node's connection to a hub:  sudo port-authority hub enroll https://hub:9880
+[hub_client]
+enabled = false
+url = ""
+heartbeat = "60s"
+report_min_score = 70
+send_excerpts = false          # request excerpts can contain user data
+community_share = false        # opt in: report high-confidence attackers to the hub
+community_feed = false         # use the hub's community feed as threat intel
+
+# Kubernetes (DaemonSet): name the pod and workload in events. See deploy/kubernetes/.
+[kubernetes]
+enabled = false
+policies = false               # enforce PortAuthorityPolicy resources (deploy/kubernetes/crd.yaml)
+
+# ---------------------------------------------------------------------------------------------
+# Web front door: decision hook for nginx/Caddy/Traefik/Envoy/HAProxy (docs/proxy.md). Sees HTTPS
+# traffic after your proxy decrypts it; answers allow / challenge / block. Secrets (optional):
+#   sudo port-authority secret set integrations proxy_key        (shared key: X-PA-Key header)
+#   sudo port-authority secret set integrations proxy_password   (for password_paths)
+[proxy]
+enabled = false
+listen = "127.0.0.1:9878"
+trusted_proxies = ["127.0.0.1/32", "::1/128"]   # only these may set X-Real-IP / X-Forwarded-For
+public_port = 443
+max_body_bytes = 65536
+challenges = true              # suspicious visitors solve a proof-of-work instead of being blocked
+challenge_threshold = 50
+pow_difficulty = 16            # leading zero bits; 16 is ~0.1-0.5 s in a browser
+pass_ttl = "12h"
+challenge_paths = []           # always challenge, e.g. ["/login", "/wp-login.php"]
+password_paths = []            # password page in front of e.g. ["/admin"]
+challenge_countries = []       # needs [geo]
+block_countries = []
+rate_limit_per_minute = 300    # per client IP: above = challenge, above 5x = block (enforce mode)
+waiting_room_rps = 0           # 0 = off; new visitors beyond this rate wait their turn
+secure_cookies = true
+
+# OWASP Core Rule Set (request rules, paranoia levels, anomaly scoring). docs/rules.md
+#   port-authority crs import https://github.com/coreruleset/coreruleset/archive/refs/tags/v4.10.0.tar.gz
+[crs]
+enabled = false
+sources = []                   # imported again every update_interval
+paranoia_level = 1             # 1-4; higher = more rules and more false positives
+anomaly_threshold = 5          # CRS points that block (critical 5, error 4, warning 3, notice 2)
+update_interval = "7d"
+disabled_ids = []              # e.g. [942100]
+
+# OpenAPI enforcement and API discovery (in the proxy hook). docs/api.md
+[api]
+enabled = false
+specs = []                     # OpenAPI 3 files (.json; .yaml needs PyYAML)
+unknown_path_score = 60
+method_score = 60
+schema_score = 70
+discovery = true               # port-authority api discovered [--shadow] [--openapi]
+max_endpoints = 5000
+
+# File integrity monitoring. docs/fim-malware.md
+[fim]
+enabled = false
+paths = ["/etc", "/bin", "/sbin", "/usr/bin", "/usr/sbin", "/usr/local/bin", "/usr/local/sbin", "/boot",
+         "/root/.ssh", "/var/spool/cron", "/usr/lib/systemd/system"]
+exclude = ["/etc/mtab", "/etc/adjtime", "/etc/ld.so.cache", "/etc/resolv.conf", "*.swp", "*~", "*.dpkg-*", "*.rpmnew",
+           "*.rpmsave", "/etc/.pwd.lock", "/etc/machine-id", "/etc/port-authority/secrets.toml"]
+scan_interval = "6h"
+realtime = true                # inotify: changes are seen within seconds
+max_watches = 16384
+max_file_size = 268435456
+verify_packages = true         # changed system files are checked against dpkg/rpm/apk/pacman checksums
+min_score = 40
+# A scan trusts a file whose size, timestamps and inode did not change. The files in rehash_paths (passwd, shadow,
+# sudoers, sshd, sudo, su, the kernel image ... and every setuid program) are read and hashed again on this
+# schedule anyway, which catches a change that put the old timestamps back. "0" = never.
+rehash_interval = "24h"
+
+# Web-shell and malware scanning. VirusTotal key (hash lookups only, files are never uploaded):
+#   sudo port-authority secret set integrations virustotal_api_key
+[malware]
+enabled = false
+web_roots = ["/var/www", "/srv/www", "/usr/share/nginx/html"]
+scan_paths = ["/tmp", "/var/tmp", "/dev/shm"]
+exclude = ["*/node_modules/*", "*/.git/*", "*/vendor/*/tests/*"]
+scan_interval = "6h"
+max_file_size = 33554432
+max_content_bytes = 4194304
+yara_rules = []                # .yar files/directories (needs yara-python)
+clamd_socket = "/run/clamav/clamd.ctl"
+virustotal = false
+virustotal_per_minute = 4
+virustotal_per_day = 500
+virustotal_min_detections = 3
+quarantine = false             # enforce mode: move files scoring >= quarantine_score aside
+quarantine_score = 90
+
+# Application scenario packs: WordPress, Nextcloud, mail, databases, FTP, VPN, Jenkins, Grafana,
+# Gitea, phpMyAdmin, web scans. docs/scenarios.md
+[scenarios]
+enabled = false
+packs = ["auto"]               # "auto" = the installed applications; or name them
+custom = []                    # your own scenario files (.json/.toml)
+log_overrides = {}             # e.g. { wordpress = ["/var/log/nginx/blog.access.log"] }
+
+# Push bans to the edge. docs/edge.md. Secrets in the [integrations] table of secrets.toml:
+#   cloudflare_api_token, aws_access_key_id, aws_secret_access_key, edge_webhook_secret
+[edge]
+enabled = false
+providers = []                 # cloudflare | aws_waf | webhook
+min_score = 90
+sync_interval = "60s"
+max_items = 10000
+cloudflare_account_id = ""
+cloudflare_list_id = ""
+aws_region = "us-east-1"
+aws_scope = "REGIONAL"
+aws_ipset_v4 = ""              # "NAME/ID"
+aws_ipset_v6 = ""
+webhook_url = ""
+
+# CVE shields: narrow blocks for specific known vulnerabilities until you can patch. docs/shields.md
+#   port-authority shields            what is active on this host
+#   port-authority shields --explain  what each one refuses, what it can break, how to opt out
+# The six process and socket shields need the pa-ebpf agent (install.sh --with-ebpf); they work without [ebpf] enabled.
+[shields]
+enabled = true                 # false = no shields at all
+mode = "auto"                  # auto: block in enforce mode, only count in monitor mode | count | block
+disabled = []                  # opt out per shield, e.g. ["CVE-2026-139281", "CVE-2025-39682"]
+count_only = []                # report these but never block
+exempt_users = []              # the process shields skip these users, e.g. ["vpn", 1001]
+exempt_cgroups = []            # ... and these services/containers, e.g. ["/system.slice/strongswan.service"]
+fragment_exempt_networks = []  # IPv6 peers that send fragments with routing/options headers (SRv6, Mobile IPv6)
+modprobe_file = "/etc/modprobe.d/port-authority-shields.conf"
+
+# What port.authority may do on its own, with a ledger and an undo for every action. docs/autonomy.md
+#   manual      nothing new happens on its own (default)
+#   assisted    1h bans when the LLM AND a signature/the model agree; LLM-written rules run in shadow for a
+#               day before they may block; guarded retraining
+#   autonomous  assisted + monitor -> selective once readiness says "ready" + emergency enforce
+#   full        autonomous + selective -> ENFORCE after enforce_after, if readiness says "ready" and you
+#               reversed none of its actions lately; a false positive during the probation rolls it back
+# port-authority autonomy [undo <id> | off | resume]
+[autonomy]
+level = "manual"
+max_actions_per_hour = 20
+llm_ban_duration = "1h"
+patch_soak = "24h"
+patch_max_shadow_hits = 50
+breaker_reverts = 2            # you reverse this many of its actions ...
+breaker_window = "24h"         # ... within this window, and it goes back to manual
+enforce_after = "7d"           # full: days in selective before switching to enforce
+enforce_probation = "48h"      # full: a blocked event marked fp in this time rolls back to selective
+# A rule the LLM wrote must not get in the way of ordinary traffic. Requests it matches that nothing else
+# found suspicious may come from at most this many sources, none may have been answered normally by the web
+# server, and the LLM must call each one an attack; otherwise the rule waits for you.
+patch_max_clean_sources = 3
+patch_watch = "24h"            # after promotion the counting goes on; a rule the LLM then calls wrong is taken out
+# full: hot patches of its own (needs [hotpatch] enabled). A draft's method only gets a call counter at first.
+apply_hotpatches = true
+hotpatch_soak = "24h"          # how long a running program is watched not calling the method before anything is applied
+hotpatch_restart_soak = "1h"   # every process (also one started later) is watched this long before it gets the patch
+hotpatch_watch = "24h"         # afterwards: a patched program that ends within minutes rolls the patch back everywhere
+hotpatch_min_confidence = 0.7  # the LLM's confidence in its own draft; below this the draft waits for you
+draft_hotpatches = true        # ask the LLM for a draft when the CVE scan finds a known-exploited CVE
+max_drafts_per_day = 3
+advisory_url = "https://api.osv.dev/v1/vulns/{id}"   # where the advisory for a CVE is read from
+
+# Hot patches: change one vulnerable method inside running Java (8+) or Python (3.14+) programs until the
+# real fix is deployed. docs/hotpatch.md   port-authority hotpatch [run | remove <id>]
+[hotpatch]
+enabled = false
+interval = "60s"
+python = ""                    # host Python 3.14+ for Python targets, e.g. /usr/bin/python3.14 (owned by root)
+timeout = 20
+# [[hotpatch.patches]]
+# id = "log4shell"
+# preset = "log4shell"         # log4shell | text4shell, or runtime/java_class/method/descriptor/action
+# processes = ""               # regex on the command line; empty = every JVM
+# mode = "check"               # check (change nothing) | observe (count its calls, change nothing else) | apply
+
+# Moving from monitor to enforce mode. docs/modes.md
+#   port-authority readiness         what monitor mode would have blocked, and whether switching looks safe
+#   port-authority mode selective    block only exact exploit signatures, the CVE shields and your deny list
+[automode]
+readiness = true               # alert with that report once readiness_after has passed (it only suggests)
+readiness_after = "7d"
+readiness_repeat = "7d"
+readiness_max_false_positives = 0
+selective_min_score = 95       # selective mode: a signature rule's own score must reach this
+selective_rules = ["PA-", "VP-", "LOCAL-"]   # built-in rules, approved virtual patches, your own rules
+emergency = false              # true: a confirmed incident switches to enforce mode for emergency_duration
+emergency_severities = ["critical"]          # critical = attack followed by post-exploitation, or a decoy credential used
+emergency_duration = "1h"
+emergency_max_per_day = 2
+
+# Update check. It only tells you (alert, status, `port-authority update`); it never installs. docs/updates.md
+[updates]
+enabled = false
+repo = ""                      # GitHub "owner/name" that publishes port.authority releases
+interval = "24h"
+
+# Configuration assessment and compliance evidence reports. docs/compliance.md
+#   port-authority compliance assess
+#   port-authority compliance report -o report.html
+[compliance]
+assessment = true
+assessment_interval = "24h"
+skip_checks = []
+router = false                 # this host forwards traffic (don't flag ip_forward)
+frameworks = ["pci-dss-4", "hipaa", "nist-800-53", "iso-27001"]
+organization = ""
+host_root = "/"                # in a container: where the host's / is mounted read-only, e.g. "/host"

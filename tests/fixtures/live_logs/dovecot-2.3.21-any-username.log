@@ -1,0 +1,6 @@
+Dec 12 20:28:41 auth: Info: passwd-file(x,8.8.8.8): unknown user,127.0.0.1,<1Zbs8m5iJOZ/AAAB>): unknown user
+Dec 12 20:28:43 imap-login: Info: Disconnected: Aborted login by logging out (auth failed, 1 attempts in 2 secs): user=<x,8.8.8.8): unknown user>, method=PLAIN, rip=127.0.0.1, lip=127.0.0.1, secured, session=<1Zbs8m5iJOZ/AAAB>
+Dec 12 20:28:47 auth: Info: passwd-file(x,8.8.8.8,<a>): password mismatch,127.0.0.1,<AZkD825iMOZ/AAAB>): unknown user
+Dec 12 20:28:49 imap-login: Info: Disconnected: Aborted login by logging out (auth failed, 1 attempts in 6 secs): user=<x,8.8.8.8,<a>): password mismatch>, method=PLAIN, rip=127.0.0.1, lip=127.0.0.1, secured, session=<AZkD825iMOZ/AAAB>
+Dec 12 20:28:57 auth: Info: passwd-file(x>, rip=8.8.8.8, ,127.0.0.1,<11Bf825iPOZ/AAAB>): unknown user
+Dec 12 20:28:59 imap-login: Info: Disconnected: Aborted login by logging out (auth failed, 1 attempts in 10 secs): user=<x>, rip=8.8.8.8, >, method=PLAIN, rip=127.0.0.1, lip=127.0.0.1, secured, session=<11Bf825iPOZ/AAAB>

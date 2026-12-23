@@ -1,0 +1,18 @@
+# Optional sudoers policy for port.authority (installed only with: install.sh --with-sudoers)
+# Validate after editing:  visudo -cf /etc/sudoers.d/port-authority
+#
+# Members of port-authority-admin can already change lists and mode through the control
+# socket without sudo. This file additionally lets them manage the service itself and use
+# the emergency 'panic' switch, without giving them a general root shell.
+#
+# __SYSTEMCTL__ and __PA_BIN__ are replaced with absolute paths by install.sh.
+
+Cmnd_Alias PA_SERVICE = __SYSTEMCTL__ start port-authority, \
+                        __SYSTEMCTL__ stop port-authority, \
+                        __SYSTEMCTL__ restart port-authority, \
+                        __SYSTEMCTL__ reload port-authority, \
+                        __SYSTEMCTL__ status port-authority
+Cmnd_Alias PA_PANIC   = __PA_BIN__ panic
+
+%port-authority-admin ALL=(root) NOPASSWD: PA_SERVICE
+%port-authority-admin ALL=(root) PA_PANIC

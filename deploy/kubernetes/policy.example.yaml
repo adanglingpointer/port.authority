@@ -1,0 +1,20 @@
+# Example: lock down a payment service. Apply with kubectl apply -f policy.example.yaml
+apiVersion: portauthority.io/v1alpha1
+kind: PortAuthorityPolicy
+metadata:
+  name: checkout-lockdown
+  namespace: shop
+spec:
+  podSelector:
+    matchLabels: {app: checkout}
+  exec:
+    deny: ["*/sh", "*/bash", "*/dash", "*/curl", "*/wget", "*/nc", "*/ncat", "*/python*", "*/perl"]
+    action: kill            # alert | kill (kill only in enforce mode)
+  egress:
+    allow:
+      - 10.0.0.0/8          # cluster services
+      - 0.0.0.0/0:443       # HTTPS APIs (payment provider)
+    action: block           # alert | block (block only in enforce mode)
+  memory:
+    blockExecmem: true      # needs pa-ebpf with BPF-LSM blocking ([ebpf] block = true)
+    blockInject: true

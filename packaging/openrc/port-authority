@@ -1,0 +1,29 @@
+#!/sbin/openrc-run
+# OpenRC service for port.authority (Alpine Linux, Gentoo, Artix)
+
+name="port.authority"
+description="AI-assisted network intrusion filter"
+command="/opt/port-authority/venv/bin/port-authority"
+command_args="daemon --config /etc/port-authority/config.toml"
+command_background=true
+pidfile="/run/${RC_SVCNAME}.pid"
+output_log="/var/log/port-authority.log"
+error_log="/var/log/port-authority.log"
+extra_started_commands="reload"
+
+depend() {
+	need net
+	after firewall nftables iptables
+}
+
+start_pre() {
+	checkpath --directory --mode 0750 --owner root:port-authority /run/port-authority
+	checkpath --directory --mode 0750 /var/lib/port-authority
+	checkpath --file --mode 0640 "$output_log"
+}
+
+reload() {
+	ebegin "Reloading ${name}"
+	start-stop-daemon --signal HUP --pidfile "${pidfile}"
+	eend $?
+}

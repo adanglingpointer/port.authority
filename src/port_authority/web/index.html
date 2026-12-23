@@ -1,0 +1,93 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>port.authority</title>
+<link rel="stylesheet" href="/app.css">
+<script src="/app.js" defer></script>
+</head>
+<body>
+<header class="bar">
+  <div class="brand"><span class="dot"></span><span>port<span class="muted">.</span>authority</span></div>
+  <div class="bar-right">
+    <button id="mode" class="pill" type="button" title="Mode">…</button>
+    <span id="who" class="muted"></span>
+    <a href="/logout" class="link">Log out</a>
+  </div>
+</header>
+
+<main id="app" hidden>
+  <section id="warnings" class="warnings" hidden></section>
+
+  <section class="kpis">
+    <div class="kpi"><div class="kpi-v" id="k-events">–</div><div class="kpi-l">events · 24h</div></div>
+    <div class="kpi"><div class="kpi-v" id="k-blocked">–</div><div class="kpi-l">blocked · 24h</div></div>
+    <div class="kpi"><div class="kpi-v" id="k-bans">–</div><div class="kpi-l">active bans</div></div>
+    <div class="kpi"><div class="kpi-v" id="k-honeypot">–</div><div class="kpi-l">honeypot hits</div></div>
+    <div class="kpi"><div class="kpi-v" id="k-intel">–</div><div class="kpi-l">intel networks</div></div>
+    <div class="kpi"><div class="kpi-v" id="k-llm">–</div><div class="kpi-l">LLM reviews</div></div>
+  </section>
+
+  <section class="card">
+    <div class="card-h"><h2>Activity</h2><span class="muted" id="chart-note">events per hour, last 24h</span></div>
+    <svg id="chart" class="chart" viewBox="0 0 960 140" preserveAspectRatio="none" role="img" aria-label="Events per hour"></svg>
+  </section>
+
+  <div class="grid">
+    <section class="card wide">
+      <div class="card-h"><h2>Recent events</h2>
+        <label class="muted">min score <select id="minscore"><option>0</option><option selected>50</option><option>90</option></select></label>
+      </div>
+      <div class="table-wrap"><table id="events"><thead><tr>
+        <th>Time</th><th>Source</th><th>Port</th><th>Score</th><th>Action</th><th>Sensor</th><th>Why</th><th class="admin-only"></th>
+      </tr></thead><tbody></tbody></table></div>
+    </section>
+
+    <section class="card">
+      <div class="card-h"><h2>Active bans</h2></div>
+      <div class="table-wrap"><table id="bans"><thead><tr><th>Address</th><th>Left</th><th>Reason</th><th class="admin-only"></th></tr></thead><tbody></tbody></table></div>
+      <form id="ban-form" class="inline-form admin-only">
+        <input name="ip" placeholder="IP to ban" required> <button type="submit">Ban 1h</button>
+      </form>
+    </section>
+
+    <section class="card">
+      <div class="card-h"><h2>Lists</h2>
+        <div class="tabs"><button type="button" data-list="allow" class="tab active">Allow</button><button type="button" data-list="deny" class="tab">Deny</button></div>
+      </div>
+      <div class="table-wrap"><table id="lists"><thead><tr><th>Network</th><th>Source</th><th>Comment</th><th class="admin-only"></th></tr></thead><tbody></tbody></table></div>
+      <form id="list-form" class="inline-form admin-only">
+        <input name="network" placeholder="IP or CIDR" required> <input name="comment" placeholder="comment"> <button type="submit">Add</button>
+      </form>
+    </section>
+
+    <section class="card">
+      <div class="card-h"><h2>LLM budget</h2>
+        <span><button id="llm-pause" class="admin-only" type="button">Pause LLM</button></span></div>
+      <div id="llm-budget"></div>
+    </section>
+
+    <section class="card">
+      <div class="card-h"><h2>Incidents</h2><span class="muted">correlated attack chains</span></div>
+      <div class="table-wrap"><table><thead><tr><th>Severity</th><th>Source</th><th>Chain</th><th>Last</th></tr></thead>
+        <tbody id="incidents"></tbody></table></div>
+    </section>
+
+    <section class="card wide">
+      <div class="card-h"><h2>Sensors</h2></div>
+      <dl id="sensors" class="kv"></dl>
+    </section>
+  </div>
+  <p class="foot muted" id="foot"></p>
+</main>
+
+<main id="login" class="login" hidden>
+  <h1>port.authority</h1>
+  <p>You are not logged in. On the server, run:</p>
+  <pre>port-authority dashboard login</pre>
+  <p class="muted">and open the one-time link it prints (valid for 5 minutes). Your role is the role of the user who ran the command.</p>
+</main>
+<div id="toast" class="toast" hidden></div>
+</body>
+</html>

@@ -1,0 +1,13 @@
+Dec 12 20:26:32 auth: Info: plain(?,127.0.0.1,<cGsz625iDq5/AAAB>): Username character disallowed by auth_username_chars: 0x3e (username: x>, rip=8.8.8.8, )
+Dec 12 20:26:34 imap-login: Info: Disconnected: Aborted login by logging out (auth failed, 1 attempts in 2 secs): user=<x>, rip=8.8.8.8, >, method=PLAIN, rip=127.0.0.1, lip=127.0.0.1, secured, session=<cGsz625iDq5/AAAB>
+Dec 12 20:26:38 auth: Info: plain(?,127.0.0.1,<Cg1S625iEq5/AAAB>): Username character disallowed by auth_username_chars: 0x3e (username: x>, method=PLAIN, rip=8.8.8.8, lip=10.0.0.9)
+Dec 12 20:26:40 imap-login: Info: Disconnected: Aborted login by logging out (auth failed, 1 attempts in 6 secs): user=<x>, method=PLAIN, rip=8.8.8.8, lip=10.0.0.9>, method=PLAIN, rip=127.0.0.1, lip=127.0.0.1, secured, session=<Cg1S625iEq5/AAAB>
+Dec 12 20:26:48 auth: Info: plain(?,127.0.0.1,<h8at625iHq5/AAAB>): Username character disallowed by auth_username_chars: 0x2c (username: x,8.8.8.8)
+Dec 12 20:26:50 imap-login: Info: Disconnected: Aborted login by logging out (auth failed, 1 attempts in 10 secs): user=<x,8.8.8.8>, method=PLAIN, rip=127.0.0.1, lip=127.0.0.1, secured, session=<h8at625iHq5/AAAB>
+Dec 12 20:27:05 auth: Info: plain(?,127.0.0.1,<NKFG7G5iwuF/AAAB>): Username character disallowed by auth_username_chars: 0x2c (username: x,8.8.8.8): unknown user)
+Dec 12 20:27:07 imap-login: Info: Disconnected: Aborted login by logging out (auth failed, 1 attempts in 17 secs): user=<x,8.8.8.8): unknown user>, method=PLAIN, rip=127.0.0.1, lip=127.0.0.1, secured, session=<NKFG7G5iwuF/AAAB>
+Dec 12 20:27:22 auth: Info: passwd-file(bob,127.0.0.1,<oSdK7W5iUIt/AAAB>): Password mismatch
+Dec 12 20:27:24 imap-login: Info: Disconnected: Aborted login by logging out (auth failed, 1 attempts in 17 secs): user=<bob>, method=PLAIN, rip=127.0.0.1, lip=127.0.0.1, secured, session=<oSdK7W5iUIt/AAAB>
+Dec 12 20:27:39 auth: Info: passwd-file(nosuch,127.0.0.1,<gM1N7m5i6sZ/AAAB>): unknown user
+Dec 12 20:27:41 imap-login: Info: Disconnected: Aborted login by logging out (auth failed, 1 attempts in 17 secs): user=<nosuch>, method=PLAIN, rip=127.0.0.1, lip=127.0.0.1, secured, session=<gM1N7m5i6sZ/AAAB>
+=== auth_username_chars empty ===

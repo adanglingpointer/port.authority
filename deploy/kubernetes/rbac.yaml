@@ -1,0 +1,32 @@
+apiVersion: v1
+kind: ServiceAccount
+metadata:
+  name: port-authority
+  namespace: port-authority
+---
+# Read-only: map pod IPs to namespace/pod/workload names in events, and read PortAuthorityPolicy
+# resources. Nothing else.
+apiVersion: rbac.authorization.k8s.io/v1
+kind: ClusterRole
+metadata:
+  name: port-authority-pod-reader
+rules:
+  - apiGroups: [""]
+    resources: ["pods"]
+    verbs: ["get", "list"]
+  - apiGroups: ["portauthority.io"]
+    resources: ["portauthoritypolicies"]
+    verbs: ["get", "list"]
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: ClusterRoleBinding
+metadata:
+  name: port-authority-pod-reader
+roleRef:
+  apiGroup: rbac.authorization.k8s.io
+  kind: ClusterRole
+  name: port-authority-pod-reader
+subjects:
+  - kind: ServiceAccount
+    name: port-authority
+    namespace: port-authority

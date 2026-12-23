@@ -1,0 +1,122 @@
+name: Release
+
+on:
+  push:
+    tags: ["v*"]
+
+permissions:
+  contents: write
+  packages: write
+
+jobs:
+  packages:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - name: Build sdist + wheel
+        run: |
+          pip install build
+          python -m build
+      - name: Collect offline wheels for the OS packages
+        run: |
+          mkdir -p dist/wheels
+          cp dist/*.whl dist/wheels/
+          # tomli is only needed on Python < 3.11 (Debian 11, RHEL 9, Ubuntu 22.04)
+          pip download tomli --only-binary=:all: --no-deps --dest dist/wheels
+      - name: Build XDP object (shipped as source + prebuilt object)
+        run: |
+          sudo apt-get update -qq && sudo apt-get install -y -qq clang libbpf-dev
+          make -C packaging/xdp
+      - uses: actions/setup-go@v5
+        with:
+          go-version: "1.22"
+          cache-dependency-path: agent/go.sum
+      - name: Build the pa-ebpf agent (static, amd64 + arm64)
+        working-directory: agent
+        run: |
+          go generate ./...
+          for arch in amd64 arm64; do
+            CGO_ENABLED=0 GOARCH=$arch go build -trimpath -ldflags "-s -w -X main.version=${GITHUB_REF_NAME#v}" \
+              -o "../dist/pa-ebpf-linux-$arch" .
+          done
+      - name: Build .deb .rpm .apk and Arch packages with nfpm
+        env:
+          PA_VERSION: ${{ github.ref_name }}
+        run: |
+          export PA_VERSION="${PA_VERSION#v}"
+          # one package per architecture: they carry the native pa-ebpf agent
+          for PA_ARCH in amd64 arm64; do
+            export PA_ARCH
+            for packager in deb rpm apk archlinux; do
+              docker run --rm -e PA_VERSION -e PA_ARCH -v "$PWD:/src" -w /src goreleaser/nfpm \
+                package --config packaging/nfpm/nfpm.yaml --packager "$packager" --target dist/
+            done
+          done
+          ls -la dist/
+      - name: Source tarball with installer
+        run: |
+          name="port-authority-${GITHUB_REF_NAME#v}"
+          git archive --format=tar.gz --prefix="$name/" -o "dist/$name-full.tar.gz" "$GITHUB_REF_NAME"
+          (cd dist && sha256sum ./*.tar.gz ./*.whl ./*.deb ./*.rpm ./*.apk ./*.pkg.tar.zst ./pa-ebpf-* > SHA256SUMS)
+      - uses: softprops/action-gh-release@v2
+        with:
+          generate_release_notes: true
+          files: |
+            dist/*.tar.gz
+            dist/*.whl
+            dist/*.deb
+            dist/*.rpm
+            dist/*.apk
+            dist/*.pkg.tar.zst
+            dist/SHA256SUMS
+
+  package-smoke:
+    # Install each built package in a clean container and run the CLI.
+    needs: packages
+    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { image: "debian:12", install: "apt-get update -qq && apt-get install -y -qq ./dist/*_amd64.deb" }
+          - { image: "ubuntu:24.04", install: "apt-get update -qq && apt-get install -y -qq ./dist/*_amd64.deb" }
+          - { image: "fedora:latest", install: "dnf install -y -q ./dist/*.x86_64.rpm" }
+          - { image: "rockylinux:9", install: "dnf install -y -q ./dist/*.x86_64.rpm" }
+          - { image: "alpine:3.20", install: "apk add --allow-untrusted ./dist/*x86_64.apk" }
+          - { image: "archlinux:latest", install: "pacman -Syu --noconfirm >/dev/null && pacman -U --noconfirm ./dist/*x86_64.pkg.tar.zst" }
+    steps:
+      - uses: actions/checkout@v4
+      - name: Download release assets
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: gh release download "${GITHUB_REF_NAME}" --dir dist --pattern '*.deb' --pattern '*.rpm' --pattern '*.apk' --pattern '*.pkg.tar.zst'
+      - name: Install in ${{ matrix.image }}
+        run: |
+          docker run --rm -v "$PWD/dist:/dist:ro" -w / "${{ matrix.image }}" sh -euc '
+            ${{ matrix.install }}
+            port-authority --version
+            port-authority check-config /etc/port-authority/config.toml
+            port-authority analyze "GET /?q=\${jndi:ldap://x.example/a} HTTP/1.1"
+            /usr/lib/port-authority/pa-ebpf --version
+          '
+
+  docker:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: docker/login-action@v3
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+      - uses: docker/build-push-action@v6
+        with:
+          context: .
+          file: packaging/docker/Dockerfile
+          push: true
+          tags: |
+            ghcr.io/${{ github.repository }}:${{ github.ref_name }}
+            ghcr.io/${{ github.repository }}:latest
