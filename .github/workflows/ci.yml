@@ -237,8 +237,8 @@ jobs:
         run: |
           kind load docker-image port-authority:ci --name pa
           cd deploy/kubernetes
-          kustomize edit set image ghcr.io/OWNER/port-authority=port-authority:ci || \
-            sed -i 's|ghcr.io/OWNER/port-authority:.*|port-authority:ci|' daemonset.yaml
+          kustomize edit set image ghcr.io/adanglingpointer/port.authority=port-authority:ci || \
+            sed -i 's|ghcr.io/adanglingpointer/port.authority:.*|port-authority:ci|' daemonset.yaml
           kubectl apply -k .
           kubectl -n port-authority rollout status ds/port-authority --timeout=180s || {
             kubectl -n port-authority describe pods; kubectl -n port-authority logs ds/port-authority --tail=100; exit 1; }

@@ -50,6 +50,7 @@ jobs:
           # one package per architecture: they carry the native pa-ebpf agent
           for PA_ARCH in amd64 arm64; do
             export PA_ARCH
+            cp "dist/pa-ebpf-linux-$PA_ARCH" dist/pa-ebpf
             for packager in deb rpm apk archlinux; do
               docker run --rm -e PA_VERSION -e PA_ARCH -v "$PWD:/src" -w /src goreleaser/nfpm \
                 package --config packaging/nfpm/nfpm.yaml --packager "$packager" --target dist/
@@ -71,6 +72,7 @@ jobs:
             dist/*.rpm
             dist/*.apk
             dist/*.pkg.tar.zst
+            dist/pa-ebpf-linux-*
             dist/SHA256SUMS
 
   package-smoke:

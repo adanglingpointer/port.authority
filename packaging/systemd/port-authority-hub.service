@@ -4,7 +4,7 @@
 # Configure [hub] in /etc/port-authority/config.toml (listen, tls_cert, tls_key).
 [Unit]
 Description=port.authority hub (central console and community feed)
-Documentation=https://github.com/OWNER/port-authority
+Documentation=https://github.com/adanglingpointer/port.authority
 After=network-online.target
 Wants=network-online.target
 

@@ -22,7 +22,7 @@ description: |
   ML model, honeypots, SSH brute-force detection, threat-intel feeds, country/ASN rules,
   outbound C2 detection and optional LLM review with your own API key.
 vendor: port.authority
-homepage: https://github.com/YOUR_GITHUB_USER/port-authority
+homepage: https://github.com/adanglingpointer/port.authority
 license: Apache-2.0
 
 depends:
@@ -105,7 +105,7 @@ contents:
     dst: /usr/share/port-authority/sudoers.example
   - src: packaging/grafana/port-authority.json
     dst: /usr/share/port-authority/grafana/port-authority.json
-  - src: dist/pa-ebpf-linux-${PA_ARCH}
+  - src: dist/pa-ebpf        # copied from dist/pa-ebpf-linux-$PA_ARCH by release.yml (nfpm does not expand env in src)
     dst: /usr/lib/port-authority/pa-ebpf
     file_info:
       mode: 0755

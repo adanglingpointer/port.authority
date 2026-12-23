@@ -76,7 +76,7 @@ port.authority sits in front of every inbound port. It inspects the first packet
 ## Quick start
 
 ```bash
-git clone https://github.com/YOUR_GITHUB_USER/port-authority.git
+git clone https://github.com/adanglingpointer/port.authority.git
 cd port-authority
 sudo ./scripts/install.sh --admin "$USER"          # add --with-xdp / --with-outbound-attribution if wanted
 ```

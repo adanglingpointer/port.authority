@@ -23,7 +23,7 @@ FROM python:3.12-slim-bookworm
 LABEL org.opencontainers.image.title="port.authority" \
       org.opencontainers.image.description="AI-assisted, all-ports intrusion filter for Linux" \
       org.opencontainers.image.licenses="Apache-2.0" \
-      org.opencontainers.image.source="https://github.com/YOUR_GITHUB_USER/port-authority"
+      org.opencontainers.image.source="https://github.com/adanglingpointer/port.authority"
 RUN apt-get update \
  && apt-get install -y --no-install-recommends nftables libnetfilter-queue1 libnfnetlink0 procps \
  && rm -rf /var/lib/apt/lists/*

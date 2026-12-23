@@ -28,8 +28,8 @@ nfqueue = ["NetfilterQueue>=1.1"]
 dev = ["pytest>=7", "ruff>=0.4", "mypy>=1.10", "pyyaml>=6", "jsonschema>=4", "kubernetes-validate>=1.28"]
 
 [project.urls]
-Homepage = "https://github.com/YOUR_GITHUB_USER/port-authority"
-Issues = "https://github.com/YOUR_GITHUB_USER/port-authority/issues"
+Homepage = "https://github.com/adanglingpointer/port.authority"
+Issues = "https://github.com/adanglingpointer/port.authority/issues"
 
 [project.scripts]
 port-authority = "port_authority.cli:main"

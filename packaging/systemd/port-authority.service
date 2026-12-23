@@ -1,6 +1,6 @@
 [Unit]
 Description=port.authority - AI-assisted network intrusion filter
-Documentation=https://github.com/YOUR_GITHUB_USER/port-authority
+Documentation=https://github.com/adanglingpointer/port.authority
 After=network-pre.target nftables.service firewalld.service ufw.service
 Wants=network-pre.target
 

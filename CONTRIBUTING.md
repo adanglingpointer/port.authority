@@ -5,7 +5,7 @@ Thanks for helping! This project protects people's servers, so we care a lot abo
 ## Development setup
 
 ```bash
-git clone https://github.com/YOUR_GITHUB_USER/port-authority.git
+git clone https://github.com/adanglingpointer/port.authority.git
 cd port-authority
 python3 -m venv .venv && . .venv/bin/activate
 pip install -e ".[dev]"

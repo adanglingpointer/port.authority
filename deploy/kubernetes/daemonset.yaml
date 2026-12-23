@@ -24,7 +24,7 @@ spec:
       containers:
         - name: port-authority
           # Replace with your published image (see .github/workflows/release.yml)
-          image: ghcr.io/OWNER/port-authority:0.1.0
+          image: ghcr.io/adanglingpointer/port.authority:v0.1.0
           imagePullPolicy: IfNotPresent
           args: ["daemon", "--config", "/etc/port-authority/port-authority.toml",
                  "--secrets", "/etc/port-authority/secrets/secrets.toml"]
