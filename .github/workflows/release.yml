@@ -28,7 +28,7 @@ jobs:
           pip download tomli --only-binary=:all: --no-deps --dest dist/wheels
       - name: Build XDP object (shipped as source + prebuilt object)
         run: |
-          sudo apt-get update -qq && sudo apt-get install -y -qq clang libbpf-dev
+          sudo apt-get update -qq && sudo apt-get install -y -qq clang llvm libbpf-dev
           make -C packaging/xdp
       - uses: actions/setup-go@v5
         with:

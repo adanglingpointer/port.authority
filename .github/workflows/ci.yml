@@ -125,7 +125,7 @@ jobs:
           go-version: "1.22"
           cache-dependency-path: agent/go.sum
       - name: Install clang and libbpf headers
-        run: sudo apt-get update -qq && sudo apt-get install -y -qq clang libbpf-dev
+        run: sudo apt-get update -qq && sudo apt-get install -y -qq clang llvm libbpf-dev
       - name: Regenerate the eBPF objects from bpf/pa.bpf.c (fails on compile or verifier-relevant errors)
         working-directory: agent
         run: go generate ./... && gofmt -l . | (! grep .)
