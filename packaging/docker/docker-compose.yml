@@ -10,6 +10,7 @@ services:
     image: port-authority:latest
     container_name: port-authority
     network_mode: host          # must see and filter the host's traffic
+    pid: host                   # runtime exploit detection (on by default) watches the host's processes
     cap_add: [NET_ADMIN, NET_RAW, NET_BIND_SERVICE]
     restart: unless-stopped
     volumes:

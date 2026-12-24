@@ -182,3 +182,37 @@ def test_campaign_detection_and_blocking(tmp_path):
     res = pipeline.analyze_content(text=payload.format(n=999))
     assert res.score >= 92 and any("campaign C-1" in r for r in res.reasons)
     assert CampaignTracker(CampaignConfig(min_sources=3), str(tmp_path)).list()[0]["id"] == "C-1"  # persisted
+
+
+def test_runtime_detection_is_on_by_default():
+    assert RuntimeConfig().enabled is True
+
+
+def _chain(m, *procs):
+    for p in procs:
+        m._remember(p)
+
+
+@pytest.mark.parametrize("launcher", ["cron", "crond", "su", "sudo", "sshd"])
+def test_service_user_shell_from_cron_or_an_admin_session_is_not_an_exploit(launcher):
+    # www-data's crontab running `wget -q -O - https://site/wp-cron.php`, or `sudo -u www-data sh`
+    m = RuntimeMonitor(RuntimeConfig(), lambda *a: None)
+    m._service_uids = {33}
+    _chain(m, proc(5, launcher, f"/usr/sbin/{launcher.lower()}", uid=0, ppid=1),
+           proc(6, "sh", "/usr/bin/dash", uid=33, ppid=5))
+    assert m.classify(proc(7, "wget", "/usr/bin/wget", uid=33, ppid=6), m._cache[6]) is None
+
+
+def test_service_user_shell_from_an_app_or_a_service_is_still_reported():
+    m = RuntimeMonitor(RuntimeConfig(), lambda *a: None)
+    m._service_uids = {33}
+    # an app running as www-data under a launcher nobody listed (fcgiwrap)
+    _chain(m, proc(5, "fcgiwrap", "/usr/sbin/fcgiwrap", uid=33, ppid=1), proc(6, "sh", "/usr/bin/dash", uid=33, ppid=5))
+    assert m.classify(proc(7, "curl", "/usr/bin/curl", uid=33, ppid=6), m._cache[6])[0] == 95
+    # a web shell that goes through sudo: php-fpm is on the way, so the launcher does not excuse it
+    _chain(m, proc(15, "php-fpm8.2", "/usr/sbin/php-fpm8.2", uid=33, ppid=1),
+           proc(16, "sudo", "/usr/bin/sudo", uid=0, ppid=15), proc(17, "sh", "/usr/bin/dash", uid=33, ppid=16))
+    assert m.classify(proc(18, "curl", "/usr/bin/curl", uid=33, ppid=17), m._cache[17])[0] == 95
+    # and a shell straight under nginx is reported whatever started nginx
+    _chain(m, proc(25, "sudo", "/usr/bin/sudo", uid=0, ppid=1), proc(26, "nginx", "/usr/sbin/nginx", uid=33, ppid=25))
+    assert m.classify(proc(27, "sh", "/usr/bin/dash", uid=33, ppid=26), m._cache[26])[0] == 95

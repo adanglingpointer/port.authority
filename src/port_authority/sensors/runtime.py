@@ -38,6 +38,7 @@ Events are attributed to an attacker by the correlator (recent exploit attempts 
 """
 from __future__ import annotations
 
+import errno
 import fnmatch
 import logging
 import os
@@ -219,7 +220,8 @@ class RuntimeMonitor:
             return None
         if child.exe.startswith("/memfd:") or child.exe.endswith(" (deleted)"):
             return 90, f"program executed from memory or a deleted file ({child.exe})"
-        if parent is not None and self.is_service(parent) and self._match(child_name, self.cfg.suspicious_children):
+        if parent is not None and self.is_service(parent) and self._match(child_name, self.cfg.suspicious_children) \
+                and not self._launched_job(parent):
             for rule in self.cfg.allowed:
                 pglob, cglob = rule.split(":", 1)
                 if (self._match(parent.comm, [pglob]) or self._match(os.path.basename(parent.exe), [pglob])) and \
@@ -231,6 +233,28 @@ class RuntimeMonitor:
         if self.cfg.temp_exec_score and child.exe and any(child.exe.startswith(d) for d in self.cfg.temp_dirs):
             return self.cfg.temp_exec_score, f"program executed from a temporary directory: {child.exe}"
         return None
+
+    def _launched_job(self, parent: ProcInfo) -> bool:
+        """A service user's shell started by cron, su, sudo or ssh (and by no network service on the way)."""
+        if self._match_names(parent, self.cfg.service_processes):
+            return False  # nginx, php-fpm... themselves: always judged
+        seen = {parent.pid}
+        launched = False
+        proc: Optional[ProcInfo] = parent
+        for _ in range(12):  # the whole chain up to init: a launcher under a service does not excuse it
+            if proc is None or proc.ppid <= 1 or proc.ppid in seen:
+                break
+            seen.add(proc.ppid)
+            proc = self._cache.get(proc.ppid) or read_proc(proc.ppid, self.proc_root)
+            if proc is None:
+                break
+            if self._match_names(proc, self.cfg.service_processes):
+                return False  # the shell descends from a network service: keep reporting it
+            launched = launched or self._match_names(proc, self.cfg.launchers)
+        return launched
+
+    def _match_names(self, proc: ProcInfo, patterns) -> bool:
+        return any(self._match(n, patterns) for n in {proc.comm, os.path.basename(proc.exe)} - {""})
 
     # ------------------------------------------------------------------ in-memory signals
     def _flag(self, proc: ProcInfo, other: Optional[ProcInfo], score: int, reason: str) -> None:
@@ -428,8 +452,12 @@ class RuntimeMonitor:
         try:
             self._conn = ProcConnector()
         except OSError as exc:
-            self.error = f"process events unavailable: {exc}"
-            log.error("runtime monitor: %s", self.error)
+            hint = ""
+            if exc.errno in (errno.ECONNREFUSED, errno.EPERM, errno.EACCES):
+                # the kernel only sends process events to root in the host's network and PID namespaces
+                hint = " (run as root on the host; in a container use pid: host and network_mode: host)"
+            self.error = f"process events unavailable: {exc}{hint}"
+            log.warning("runtime monitor off: %s", self.error)
             return
         # seed the cache with what is already running, so parents of the first execs are known
         try:

@@ -254,7 +254,7 @@ Requests are capped at `max_input_tokens`/`max_output_tokens`. Five consecutive 
 
 Everything below is off by default unless noted, and documented in `config/port-authority.toml`.
 
-- **Runtime exploit detection** (`[runtime]`): uses the kernel's process-events connector. For full attribution under systemd, install with `--with-host-defense`.
+- **Runtime exploit detection** (`[runtime]`, **on by default**, alert-only): uses the kernel's process-events connector. It raises alerts and never kills or bans by itself. It needs root in the host's PID and network namespaces, so a container needs `pid: host` and `network_mode: host`; without them it reports a warning and stays off. For full attribution under systemd, install with `--with-host-defense`.
 - **eBPF agent** (`[ebpf]`): included in the release packages (`/usr/lib/port-authority/pa-ebpf`); from source, `install.sh --with-ebpf`. `sudo /usr/lib/port-authority/pa-ebpf --check` shows what your kernel supports. Blocking (`block = true`) needs the BPF LSM (`lsm=...,bpf` on the kernel command line). Details in `agent/README.md`.
 - **In-memory attacks**: the kernel-event checks come with `[runtime]`. The memory scanner is `[memory]`. It learns each program's normal memory layout for `learn_period` (1h) first, then `port-authority memory` shows findings and services that need a restart after updates.
 - **Deception** (`[deception]`): run `sudo port-authority deception generate`, then `deception plant /root/.db-backup.cnf`. Reading the file or using the canary credentials (on the web or over SSH) raises a 95–98 score alert.

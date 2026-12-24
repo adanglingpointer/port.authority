@@ -5,7 +5,19 @@ All notable changes to this project are documented here. The format follows
 
 ## [Unreleased]
 
+### Changed
+- Runtime exploit detection (`[runtime]`) is now on by default. It stays alert-only: it raises alerts and
+  never kills or bans by itself. It needs root in the host's PID and network namespaces; the Docker
+  compose file now sets `pid: host`, and without them the monitor logs a warning explaining what is
+  missing and stays off. Checked on Debian 12, Ubuntu 22.04 and 24.04, Rocky Linux 9 and AlmaLinux 9
+  with `scripts/distro-check/run.sh`: no alerts for normal activity, and all five attack-like tests
+  caught.
+
 ### Fixed
+- Runtime monitor: a shell or `curl`/`wget` run as a service user (www-data, nobody...) from cron, `su`,
+  `sudo` or ssh was reported as post-exploitation at 95. A WordPress cron line in www-data's crontab
+  did this on every run. Such a process is no longer reported when it was started by one of
+  `runtime.launchers` and no network service (nginx, php-fpm...) is in its ancestry.
 - Runtime monitor: when port.authority runs in a container with `pid: host`, setuid-root programs that only
   exist on the host (Plesk's `/opt/psa/admin/bin/*` helpers, for example) were reported as "privilege
   escalation without exec" at score 85. The setuid check now looks through `/proc/<pid>/exe` first. A

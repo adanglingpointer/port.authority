@@ -425,9 +425,12 @@ sync_interval = "10m"
 
 # Runtime exploit detection: watches every process start (kernel process-events connector).
 # A web server or database spawning a shell or curl almost always means remote code execution.
-# For full attribution under systemd, install the host-defense drop-in (installer --with-host-defense).
+# On by default and alert-only: it raises alerts and never kills or bans by itself (a linked exploit
+# source can still be banned by [correlation]). Needs root in the host's PID and network namespaces
+# (containers: pid: host and network_mode: host). For full attribution under systemd, install the
+# host-defense drop-in (installer --with-host-defense).
 [runtime]
-enabled = false
+enabled = true
 # Network services whose children are watched (defaults shown; add your own app servers):
 # service_processes = ["nginx", "apache2", "httpd", "php-fpm*", "php-cgi*", "lsphp*", "java", "node",
 #     "tomcat*", "mysqld", "mariadbd", "postgres", "redis-server", "mongod", "memcached", "named", "exim*",
@@ -436,6 +439,9 @@ enabled = false
 # service_users = ["www-data", "nginx", "apache", "http", "nobody", "tomcat", "mysql", "postgres", "redis"]
 # Exceptions as "parent:child" globs (e.g. PHP sending mail):
 # allowed = ["php-fpm*:/usr/sbin/sendmail", "postgres:/usr/bin/pg_*", "exim*:/usr/sbin/exim*"]
+# A service user's shell started by these is a cron job or an admin session, not an exploit
+# (only for services matched by user; a shell under nginx, php-fpm etc. is always reported):
+# launchers = ["cron", "crond", "anacron", "atd", "sudo", "su", "runuser", "sshd", "login", "systemd-run"]
 score = 95
 temp_exec_score = 80        # any program started from /tmp, /dev/shm, /var/tmp
 # In-memory attacks visible in kernel process events (no new program needed):

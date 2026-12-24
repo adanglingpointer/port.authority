@@ -880,7 +880,7 @@ class FleetConfig:
 
 @dataclass
 class RuntimeConfig:
-    enabled: bool = False
+    enabled: bool = True   # alert-only: runtime events never ban or kill anything by themselves
     service_processes: List[str] = field(default_factory=lambda: [
         "nginx", "apache2", "httpd", "php-fpm*", "php-cgi*", "lsphp*", "java", "node", "tomcat*", "mysqld",
         "mariadbd", "postgres", "redis-server", "mongod", "memcached", "named", "exim*", "vsftpd", "proftpd",
@@ -892,6 +892,11 @@ class RuntimeConfig:
         "socat", "curl", "wget", "telnet", "base64", "whoami", "id", "uname", "mkfifo", "crontab", "nohup", "openssl"])
     allowed: List[str] = field(default_factory=lambda: ["php-fpm*:/usr/sbin/sendmail", "postgres:/usr/bin/pg_*",
                                                          "exim*:/usr/sbin/exim*"])
+    # A shell run as a service user (www-data, nobody...) by one of these is a scheduled job or an admin
+    # session (cron, su, sudo, ssh), not an exploited service. Checked only when the parent is a service by
+    # its user alone: a shell started under nginx, php-fpm etc. is always reported.
+    launchers: List[str] = field(default_factory=lambda: [
+        "cron", "crond", "anacron", "atd", "sudo", "su", "runuser", "sshd", "login", "systemd-run"])
     # executing from these (attacker-writable) directories is suspicious; paths are only compared, never used
     temp_dirs: List[str] = field(default_factory=lambda: ["/tmp/", "/var/tmp/", "/dev/shm/"])  # noqa: S108
     temp_exec_score: int = 80
