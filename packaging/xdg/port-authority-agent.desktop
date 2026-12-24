@@ -1,0 +1,10 @@
+[Desktop Entry]
+Type=Application
+Name=port.authority desktop agent
+Comment=Asks you about processes that port.authority stopped (Allow / Block once / Block permanently)
+Exec=port-authority desktop-agent
+Icon=security-high
+Terminal=false
+NoDisplay=true
+X-GNOME-Autostart-enabled=true
+X-KDE-autostart-phase=2

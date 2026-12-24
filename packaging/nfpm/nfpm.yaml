@@ -103,6 +103,9 @@ contents:
     dst: /usr/lib/modules-load.d/port-authority.conf
   - src: packaging/sudoers.d/port-authority
     dst: /usr/share/port-authority/sudoers.example
+  - src: packaging/xdg/port-authority-agent.desktop     # only runs in graphical sessions
+    dst: /etc/xdg/autostart/port-authority-agent.desktop
+    type: config|noreplace
   - src: packaging/grafana/port-authority.json
     dst: /usr/share/port-authority/grafana/port-authority.json
   - src: dist/pa-ebpf        # copied from dist/pa-ebpf-linux-$PA_ARCH by release.yml (nfpm does not expand env in src)

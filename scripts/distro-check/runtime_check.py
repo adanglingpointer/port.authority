@@ -1,17 +1,20 @@
 """Runtime exploit detection with default settings against benign and attack-like activity.
 
 Run through run.sh (root, in a privileged container sharing the host's PID and network namespaces).
-B* lines must show no alert, M* lines must show one.
+B* lines must show no alert, M* lines must show one. With --block the default blocking runs too (enforce
+mode, no learning period): M* at score 90+ must be killed, the services that started them must live on.
 """
 import json
 import os
 import shutil
 import subprocess
 import sys
+import tempfile
 import time
 
 sys.path[:0] = ["/src/src", "/deps"]
 from port_authority.config import RuntimeConfig  # noqa: E402
+from port_authority.runtime_guard import RuntimeGuard  # noqa: E402
 from port_authority.sensors.runtime import RuntimeMonitor  # noqa: E402
 
 PY = sys.executable
@@ -34,7 +37,14 @@ def setup() -> None:
 def main() -> int:
     setup()
     hits = []
-    mon = RuntimeMonitor(RuntimeConfig(), lambda c, p, s, r: hits.append((time.time(), s, r)))
+    block = "--block" in sys.argv
+    cfg = RuntimeConfig(learn_period="0s")
+    guard = RuntimeGuard(lambda: cfg, lambda: "enforce", state_dir=tempfile.mkdtemp(), motd_path=None)
+
+    def report(child, parent, score, reason):
+        action = guard.handle(child, parent, score, reason)["action"] if block else "alert"
+        hits.append((time.time(), score, f"[{action}] {reason}"))
+    mon = RuntimeMonitor(RuntimeConfig(), report)
     mon.start()
     if mon.error:
         print(json.dumps({"error": mon.error}))
@@ -43,9 +53,10 @@ def main() -> int:
 
     def run(label, cmd):
         start = time.time()
-        subprocess.run(cmd, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, check=False)
+        rc = subprocess.run(cmd, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, check=False).returncode
+        took = round(time.time() - start, 1)
         time.sleep(1.2)  # past the uid-change hold window
-        return label, [(s, r[:150]) for (ts, s, r) in hits if ts >= start]
+        return label, [(s, r[:150]) for (ts, s, r) in hits if ts >= start], rc, took
 
     prctl = "import ctypes; ctypes.CDLL(None).prctl(15, b'[kworker/0:1]', 0, 0, 0)"
     results = [
@@ -62,16 +73,19 @@ def main() -> int:
         run("M2 app as nobody runs a shell", ["/usr/local/sbin/fcgiwrap", "-c", FORK_AS_NOBODY, LIVE]),
         run("M3 program run from /tmp", ["/tmp/x/evil", "-c", "import time; time.sleep(0.5)"]),  # noqa: S108
         run("M4 non-root regains root without exec",
-            [PY, "-c", "import os,time; os.setresuid(65534,65534,0); time.sleep(0.3); os.seteuid(0); time.sleep(0.8)"]),
+            [PY, "-c", "import os,time; os.setresuid(65534,65534,0); time.sleep(0.3); os.seteuid(0); time.sleep(3)"]),
         run("M5 user process poses as a kernel thread",
             [PY, "-c", f"import os,time; os.setuid(65534); {prctl}; time.sleep(0.5)"]),
+        # a reverse shell would stay: blocked, it is gone at once and nginx carries on (exit 0 after the shell's -9)
+        run("M6 nginx spawns a long-lived shell", ["/usr/local/sbin/nginx", "-c",
+            "import subprocess,sys; r=subprocess.run(['sh','-c','sleep 8']); sys.exit(0 if r.returncode==-9 else 3)"]),
     ]
     time.sleep(1)
     mon.stop()
     with open("/etc/os-release") as fh:
         osr = dict(line.strip().split("=", 1) for line in fh if "=" in line)
     print(json.dumps({"os": osr.get("PRETTY_NAME", "").strip('"'), "python": sys.version.split()[0],
-                      "stats": mon.stats, "results": results}))
+                      "block": block, "stats": mon.stats, "guard": guard.stats, "results": results}))
     return 0
 
 

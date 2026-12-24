@@ -341,7 +341,7 @@ block_duration = "24h"
 enabled = false
 min_score = 90              # "high_score" alerts for unbanned events at or above this
 events = ["ban", "honeypot", "auth_bruteforce", "auth_success_after_failures", "outbound",
-          "llm_malicious", "intel_error", "digest", "fleet_error", "llm_budget", "runtime", "deception",
+          "llm_malicious", "intel_error", "digest", "fleet_error", "llm_budget", "runtime", "runtime_block", "deception",
           "incident", "campaign", "patch_proposed", "dns", "cve", "playbook"]
 rate_limit_per_minute = 10
 # [[alerts.channels]]
@@ -425,12 +425,26 @@ sync_interval = "10m"
 
 # Runtime exploit detection: watches every process start (kernel process-events connector).
 # A web server or database spawning a shell or curl almost always means remote code execution.
-# On by default and alert-only: it raises alerts and never kills or bans by itself (a linked exploit
-# source can still be banned by [correlation]). Needs root in the host's PID and network namespaces
-# (containers: pid: host and network_mode: host). For full attribution under systemd, install the
-# host-defense drop-in (installer --with-host-defense).
+# On by default, and it blocks what it is sure about (see action below); a linked exploit source is
+# also banned by [correlation]. Needs root in the host's PID and network namespaces (containers:
+# pid: host and network_mode: host). Stopping processes of other users needs CAP_KILL, which the
+# systemd unit now has.
 [runtime]
 enabled = true
+# Blocking (on by default; enforce mode only, monitor mode reports "would block"):
+# a detection scoring block_score or more freezes the process and everything it started.
+# With a desktop agent running (port-authority desktop-agent, started at login for members of
+# port-authority-admin) you are asked: Allow / Block once / Block permanently. Without one
+# (servers) it is killed at once and reported through [alerts], the journal and the SSH login
+# message, with the command that undoes it (port-authority runtime allow <id>).
+action = "block"            # block | alert
+block_score = 90            # 95 service starts a shell, 95 root without exec, 90 memory/injection/disguise
+learn_period = "24h"        # first start: learn what this machine's services normally run, block nothing
+prompt = true
+prompt_timeout = "60s"      # no answer counts as Block once
+# protect_processes = ["systemd", "init", "sshd", "port-authority", "dbus-daemon", "systemd-journald",
+#     "containerd", "dockerd", "kubelet", "Xorg", "Xwayland", "gnome-shell", "kwin_*", "plasmashell",
+#     "login", "agetty"]
 # Network services whose children are watched (defaults shown; add your own app servers):
 # service_processes = ["nginx", "apache2", "httpd", "php-fpm*", "php-cgi*", "lsphp*", "java", "node",
 #     "tomcat*", "mysqld", "mariadbd", "postgres", "redis-server", "mongod", "memcached", "named", "exim*",

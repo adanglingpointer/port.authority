@@ -649,8 +649,8 @@ class FastpathConfig:
 
 
 ALERT_EVENTS = ("ban", "honeypot", "auth_bruteforce", "auth_success_after_failures", "outbound", "llm_malicious",
-                "high_score", "intel_error", "digest", "fleet_error", "llm_budget", "runtime", "deception",
-                "incident", "campaign", "patch_proposed", "dns", "cve", "playbook", "fim", "malware", "scenario",
+                "high_score", "intel_error", "digest", "fleet_error", "llm_budget", "runtime", "runtime_block",
+                "deception", "incident", "campaign", "patch_proposed", "dns", "cve", "playbook", "fim", "malware", "scenario",
                 "k8s_policy", "compliance", "api", "edge", "shield", "mode", "update", "dos", "autonomy", "hotpatch",
                 "storage")
 CHANNEL_TYPES = ("slack", "discord", "ntfy", "telegram", "email", "webhook")
@@ -700,8 +700,8 @@ class AlertsConfig:
     min_score: int = 90
     events: List[str] = field(default_factory=lambda: [
         "ban", "honeypot", "auth_bruteforce", "auth_success_after_failures", "outbound", "llm_malicious",
-        "intel_error", "digest", "fleet_error", "llm_budget", "runtime", "deception", "incident", "campaign",
-        "patch_proposed", "dns", "cve", "playbook", "fim", "malware", "scenario", "k8s_policy", "compliance", "api",
+        "intel_error", "digest", "fleet_error", "llm_budget", "runtime", "runtime_block", "deception", "incident",
+        "campaign", "patch_proposed", "dns", "cve", "playbook", "fim", "malware", "scenario", "k8s_policy", "compliance", "api",
         "edge", "shield", "mode", "update", "dos", "autonomy", "hotpatch"])
     rate_limit_per_minute: int = 10
     channels: Any = field(default_factory=list)
@@ -880,7 +880,22 @@ class FleetConfig:
 
 @dataclass
 class RuntimeConfig:
-    enabled: bool = True   # alert-only: runtime events never ban or kill anything by themselves
+    enabled: bool = True
+    # What happens to a detection scoring block_score or more, in enforce mode (monitor mode only reports
+    # "would block"): "block" freezes the process and what it started, asks at the desktop when a desktop
+    # agent is running (Allow / Block once / Block permanently), and otherwise kills it and alerts.
+    # "alert" only reports. See runtime_guard.py.
+    action: str = "block"
+    block_score: int = 90
+    # Nothing is blocked for this long after the first start; programs that services start in that time
+    # are learned as normal for this machine (whatever its web server, database, panel or apps).
+    learn_period: Any = "24h"
+    prompt: bool = True            # ask at the desktop when someone is logged in there
+    prompt_timeout: Any = "60s"    # no answer in time counts as "Block once"
+    # Never stopped, whatever they do (matched against the program file name and the process name).
+    protect_processes: List[str] = field(default_factory=lambda: [
+        "systemd", "init", "sshd", "port-authority", "dbus-daemon", "systemd-journald", "containerd", "dockerd",
+        "kubelet", "Xorg", "Xwayland", "gnome-shell", "kwin_*", "plasmashell", "login", "agetty"])
     service_processes: List[str] = field(default_factory=lambda: [
         "nginx", "apache2", "httpd", "php-fpm*", "php-cgi*", "lsphp*", "java", "node", "tomcat*", "mysqld",
         "mariadbd", "postgres", "redis-server", "mongod", "memcached", "named", "exim*", "vsftpd", "proftpd",
@@ -924,6 +939,11 @@ class RuntimeConfig:
                 raise ConfigError(f"runtime.allowed entries look like 'parent_glob:child_path_glob', got {entry!r}")
         _range("runtime.score", self.score, 1, 100)
         _range("runtime.temp_exec_score", self.temp_exec_score, 0, 100)
+        _range("runtime.block_score", self.block_score, 1, 100)
+        if self.action not in ("block", "alert"):
+            raise ConfigError(f"runtime.action must be 'block' or 'alert', got {self.action!r}")
+        self.learn_period = parse_duration(self.learn_period)
+        self.prompt_timeout = max(5, min(parse_duration(self.prompt_timeout), 600))
 
 
 @dataclass
