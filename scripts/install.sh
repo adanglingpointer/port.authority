@@ -46,7 +46,7 @@ Usage: sudo scripts/install.sh [options]
   --no-nfqueue       skip the NetfilterQueue build (web-log sensor + lists only)
   --with-xdp         install clang/libbpf/bpftool, build the XDP fast-path object, add the systemd drop-in
   --with-ebpf        build the pa-ebpf agent (installs Go, clang, libbpf headers) and add the systemd
-                     drop-in; enable it with [ebpf] enabled = true (release packages already include it)
+                     drop-in; [ebpf] detection is on by default (release packages already include the agent)
   --with-outbound-attribution
                      add CAP_SYS_PTRACE (systemd drop-in) so outbound alerts can name the process
   --with-host-defense
@@ -281,7 +281,7 @@ if [[ $WITH_EBPF -eq 1 ]]; then
     || die "building pa-ebpf failed (needs Go 1.21+, clang and the libbpf headers)"
   install -D -m 0755 "$SRC/agent/pa-ebpf" /usr/lib/port-authority/pa-ebpf
   "/usr/lib/port-authority/pa-ebpf" --check >/dev/null 2>&1 || warn "pa-ebpf --check failed: see 'sudo /usr/lib/port-authority/pa-ebpf --check'"
-  log "installed /usr/lib/port-authority/pa-ebpf (enable detection with [ebpf] enabled = true; the CVE shields use it right away)"
+  log "installed /usr/lib/port-authority/pa-ebpf (detection and the CVE shields use it after a restart)"
 fi
 
 # --------------------------------------------------------------------- 4. kernel

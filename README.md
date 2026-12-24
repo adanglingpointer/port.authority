@@ -101,9 +101,6 @@ sudo port-authority mode enforce                    # when you're happy with wha
 [sensors.honeypot]
 enabled = true                 # near-zero false positives
 
-[sensors.authlog]
-enabled = true                 # SSH brute force
-
 [[sensors.weblog]]
 path = "/var/log/nginx/access.log"
 
@@ -255,9 +252,9 @@ Requests are capped at `max_input_tokens`/`max_output_tokens`. Five consecutive 
 Everything below is off by default unless noted, and documented in `config/port-authority.toml`.
 
 - **Runtime exploit detection** (`[runtime]`, **on by default**, alert-only): uses the kernel's process-events connector. It raises alerts and never kills or bans by itself. It needs root in the host's PID and network namespaces, so a container needs `pid: host` and `network_mode: host`; without them it reports a warning and stays off. For full attribution under systemd, install with `--with-host-defense`.
-- **eBPF agent** (`[ebpf]`): included in the release packages (`/usr/lib/port-authority/pa-ebpf`); from source, `install.sh --with-ebpf`. `sudo /usr/lib/port-authority/pa-ebpf --check` shows what your kernel supports. Blocking (`block = true`) needs the BPF LSM (`lsm=...,bpf` on the kernel command line). Details in `agent/README.md`.
-- **In-memory attacks**: the kernel-event checks come with `[runtime]`. The memory scanner is `[memory]`. It learns each program's normal memory layout for `learn_period` (1h) first, then `port-authority memory` shows findings and services that need a restart after updates.
-- **Deception** (`[deception]`): run `sudo port-authority deception generate`, then `deception plant /root/.db-backup.cnf`. Reading the file or using the canary credentials (on the web or over SSH) raises a 95–98 score alert.
+- **eBPF agent** (`[ebpf]`, **on by default**; idle when the agent is not installed): included in the release packages (`/usr/lib/port-authority/pa-ebpf`); from source, `install.sh --with-ebpf`. `sudo /usr/lib/port-authority/pa-ebpf --check` shows what your kernel supports. Blocking (`block = true`) needs the BPF LSM (`lsm=...,bpf` on the kernel command line). Details in `agent/README.md`.
+- **In-memory attacks**: the kernel-event checks come with `[runtime]`. The memory scanner is `[memory]` (**on by default**; install with `--with-host-defense` to read other users' processes). It learns each program's normal memory layout for `learn_period` (1h) first, then `port-authority memory` shows findings and services that need a restart after updates.
+- **Deception** (`[deception]`, decoy URLs **on by default**): for decoy files and canary credentials, run `sudo port-authority deception generate`, then `deception plant /root/.db-backup.cnf`. Reading the file or using the canary credentials (on the web or over SSH) raises a 95–98 score alert.
 - **Correlation and campaigns** (on by default): `port-authority incidents`, `port-authority campaigns`.
 - **Virtual patches** (`[patches]`): `port-authority patch propose 123,124`, then `patch approve VP-1`. You can also write your own: `patch add 'regex' --sample 'request'`.
 - **Ask / investigate**: `ask` is admin-only because it spends tokens. `investigate` gives viewers the dossier only, and admins also get an LLM assessment.
@@ -275,8 +272,8 @@ Everything below is off by default unless noted, and documented in `config/port-
 - **Proxy hook and challenges** (`[proxy]`): [docs/proxy.md](docs/proxy.md) has configurations for nginx (tested), Caddy, Traefik, Envoy and HAProxy. `port-authority proxy snippet` prints the nginx one.
 - **OWASP CRS** (`[crs]`): `port-authority crs import <release .tar.gz URL or rules/ dir>`. What is and isn't translated, and measured numbers: [docs/rules.md](docs/rules.md).
 - **API protection** (`[api]`, needs `[proxy]`): [docs/api.md](docs/api.md).
-- **File integrity and malware** (`[fim]`, `[malware]`): [docs/fim-malware.md](docs/fim-malware.md).
-- **Scenario packs** (`[scenarios]`): `port-authority scenarios detect`, then enable. [docs/scenarios.md](docs/scenarios.md).
+- **File integrity and malware** (`[fim]`, `[malware]`, **on by default**, detection only; quarantine stays off): [docs/fim-malware.md](docs/fim-malware.md).
+- **Scenario packs** (`[scenarios]`, **on by default** for the applications found on the host): `port-authority scenarios detect` shows which. [docs/scenarios.md](docs/scenarios.md).
 - **Edge push** (`[edge]`): Cloudflare, AWS WAF, webhook. [docs/edge.md](docs/edge.md).
 - **Modes** (`[automode]`): `port-authority readiness`, `port-authority mode selective`, optional emergency enforce. [docs/modes.md](docs/modes.md).
 - **Autonomy levels** (`[autonomy]`, default manual): short bans only when the LLM and a signature agree, shadow-then-promote AI rules, auto-selective when ready, and at level `full` auto-enforce with a probation and patches of its own, applied only after the running programs were watched not to need what is switched off; every action in a ledger with undo, and a breaker that stops it when you disagree. [docs/autonomy.md](docs/autonomy.md).

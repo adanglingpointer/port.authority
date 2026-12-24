@@ -837,8 +837,9 @@ def test_k8s_policy_monitor_mode_never_kills_or_drops(tmp_path):
 # ----------------------------------------------------------------------------- config
 def test_new_config_sections_defaults_and_validation():
     c = Config()
-    assert not (c.crs.enabled or c.fim.enabled or c.malware.enabled or c.api.enabled or c.scenarios.enabled
-                or c.edge.enabled)
+    assert not (c.crs.enabled or c.api.enabled or c.edge.enabled)
+    # local, detection-only features are on by default; quarantine is not
+    assert c.fim.enabled and c.malware.enabled and c.scenarios.enabled and not c.malware.quarantine
     assert c.compliance.assessment and c.fim.scan_interval == 6 * 3600 and not c.kubernetes.policies
     with pytest.raises(ConfigError):
         Config(fim={"scan_interval": "1m"})

@@ -230,6 +230,7 @@ class AuthlogSensor:
             self.tracker.group = pipeline.lists.source_key
         self.poll_interval = poll_interval
         self.mode = self._resolve_source()
+        self.idle: Optional[str] = None
         self._tailers: List[FileTailer] = []
         self._proc: Optional[subprocess.Popen] = None
         self._stop = threading.Event()
@@ -324,8 +325,10 @@ class AuthlogSensor:
         if self.mode == "file":
             files = self._files()
             if not files:
-                self.error = "no auth log files found (set sensors.authlog.paths, or use source = 'journald')"
-                log.warning("authlog: %s", self.error)
+                # On by default: a host without sshd (or without its log) is not a misconfiguration.
+                self.idle = ("no auth log on this host (no journald, no default log files); set sensors.authlog.paths "
+                             "if it is elsewhere")
+                log.info("authlog: %s", self.idle)
                 return
             self._tailers = [FileTailer(p, self.handle_line) for p in files]
             target = self._run_files
@@ -382,4 +385,4 @@ class AuthlogSensor:
             t.close()
 
     def status(self) -> dict:
-        return {"source": self.mode, "error": self.error, **self.stats}
+        return {"source": self.mode, "error": self.error, "idle": self.idle, **self.stats}

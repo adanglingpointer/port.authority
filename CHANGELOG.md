@@ -6,6 +6,18 @@ All notable changes to this project are documented here. The format follows
 ## [Unreleased]
 
 ### Changed
+- Fewer switches to flip at setup: seven local, detection-only features are now on by default. None of them
+  bans, kills or quarantines anything by itself, and none contacts an outside service. Set
+  `enabled = false` in a section to turn one off again.
+  - `[sensors.authlog]` SSH brute-force detection. On a host with no auth log (no journald, no
+    `/var/log/auth.log` or `/var/log/secure`) it stays idle with an info line instead of a warning.
+  - `[scenarios]` application packs (`packs = ["auto"]`: only the applications found on the host).
+  - `[deception]` decoy URLs. Decoy files and canary credentials are still created by hand.
+  - `[fim]` file integrity monitoring, and `[malware]` web-shell scanning (quarantine stays off).
+  - `[memory]` memory-map scanner. Without the host-defense drop-in it reads only what it may and says so
+    in `port-authority memory`.
+  - `[ebpf]` the pa-ebpf agent. Where the agent is not installed (pip or source installs without
+    `--with-ebpf`) it stays idle with an info line instead of retrying and logging an error.
 - Runtime exploit detection (`[runtime]`) is now on by default. It stays alert-only: it raises alerts and
   never kills or bans by itself. It needs root in the host's PID and network namespaces; the Docker
   compose file now sets `pid: host`, and without them the monitor logs a warning explaining what is

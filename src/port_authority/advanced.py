@@ -43,6 +43,7 @@ class AdvancedMixin(DaemonBase):
         # None whenever the feature is off: check before use
         self.dns_monitor = self.nfqueue_dns = self.tarpit = None
         self.pods = self.runtime_monitor = self.memwatch = self.ebpf = None
+        self.ebpf_idle: Optional[str] = None  # why [ebpf] is on but not running (agent not installed)
         self._suricata_thread: Optional[threading.Thread] = None
         self.commands.update({
             # LLM cost guard
@@ -212,7 +213,13 @@ class AdvancedMixin(DaemonBase):
                 self.runtime_monitor.start()
                 if self.runtime_monitor.error:
                     self.warnings.append(f"runtime monitor: {self.runtime_monitor.error}")
-            if cfg.ebpf.enabled:
+            from .sensors.ebpf import find_binary
+            if cfg.ebpf.enabled and find_binary(cfg.ebpf.binary) is None:
+                # On by default; a host without the agent (a pip or source install) just goes without it.
+                self.ebpf_idle = ("pa-ebpf agent not installed (release packages include it; or "
+                                  "scripts/install.sh --with-ebpf)")
+                log.info("ebpf: %s", self.ebpf_idle)
+            elif cfg.ebpf.enabled:
                 from .sensors.ebpf import EbpfSensor
                 self.ebpf = EbpfSensor(lambda: self.cfg.ebpf, lambda: self.cfg.runtime, lambda: self.cfg.memory,
                                        self._report_ebpf, state_dir=self.cfg.general.state_dir)
@@ -291,7 +298,8 @@ class AdvancedMixin(DaemonBase):
 
     def _ebpf_required(self):
         if self.ebpf is None:
-            raise ValueError("the eBPF agent is disabled ([ebpf] enabled = false)")
+            raise ValueError(f"the eBPF agent is not running: {self.ebpf_idle}" if self.ebpf_idle
+                             else "the eBPF agent is disabled ([ebpf] enabled = false)")
         return self.ebpf
 
     def _ebpf_check(self) -> dict:
@@ -473,7 +481,7 @@ class AdvancedMixin(DaemonBase):
             "suricata": self.suricata.status() if cfg.suricata.enabled else {"enabled": False},
             "runtime": self.runtime_monitor.status() if self.runtime_monitor else {"enabled": False},
             "memory": self.memwatch.status() if self.memwatch else {"enabled": False},
-            "ebpf": self.ebpf.status() if self.ebpf else {"enabled": False},
+            "ebpf": self.ebpf.status() if self.ebpf else {"enabled": False, "idle": self.ebpf_idle},
             "deception": {"enabled": cfg.deception.enabled, **({"canaries": len(self.deception.tokens),
                                                                  "planted": len(self.deception.planted)}
                                                                 if self.deception else {})},

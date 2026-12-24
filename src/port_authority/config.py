@@ -331,7 +331,7 @@ AUTHLOG_SERVICES = ("sshd", "postfix", "dovecot")
 
 @dataclass
 class AuthlogConfig:
-    enabled: bool = False
+    enabled: bool = True
     source: str = "auto"  # auto | journald | file
     paths: List[str] = field(default_factory=list)
     services: List[str] = field(default_factory=lambda: ["sshd"])
@@ -929,7 +929,7 @@ class RuntimeConfig:
 @dataclass
 class MemoryConfig:
     """Periodic memory-map scans of service processes (in-memory / fileless attacks)."""
-    enabled: bool = False
+    enabled: bool = True
     interval: Any = "30s"
     learn_period: Any = "1h"       # unusual-but-legitimate memory is learned per program during this time
     max_processes: int = 500
@@ -959,7 +959,7 @@ class MemoryConfig:
 @dataclass
 class EbpfConfig:
     """The pa-ebpf agent: real-time in-memory attack detection and optional kernel-level blocking."""
-    enabled: bool = False
+    enabled: bool = True
     binary: str = ""               # default: search /usr/lib/port-authority, /usr/libexec/port-authority, PATH
     block: bool = False            # needs the BPF LSM (boot with lsm=...,bpf); see README
     learn_period: Any = "1h"
@@ -1033,7 +1033,7 @@ class ProxyConfig:
 
 @dataclass
 class DeceptionConfig:
-    enabled: bool = False
+    enabled: bool = True
     decoy_paths: List[str] = field(default_factory=lambda: ["/.env.backup", "/db_backup_2019.sql",
                                                              "/admin-portal-old/", "/phpmyadmin-old/"])
     decoy_files: List[str] = field(default_factory=list)
@@ -1379,7 +1379,7 @@ class CrsConfig:
 @dataclass
 class FimConfig:
     """File integrity monitoring (see docs/fim-malware.md)."""
-    enabled: bool = False
+    enabled: bool = True
     paths: List[str] = field(default_factory=lambda: [
         "/etc", "/bin", "/sbin", "/usr/bin", "/usr/sbin", "/usr/local/bin", "/usr/local/sbin", "/boot",
         "/root/.ssh", "/var/spool/cron", "/usr/lib/systemd/system"])
@@ -1421,7 +1421,7 @@ class FimConfig:
 @dataclass
 class MalwareConfig:
     """Web-shell/malware scanning: built-in heuristics, YARA, ClamAV, VirusTotal hash lookups."""
-    enabled: bool = False
+    enabled: bool = True
     web_roots: List[str] = field(default_factory=lambda: ["/var/www", "/srv/www", "/usr/share/nginx/html"])
     scan_paths: List[str] = field(default_factory=lambda: ["/tmp", "/var/tmp", "/dev/shm"])  # noqa: S108
     exclude: List[str] = field(default_factory=lambda: ["*/node_modules/*", "*/.git/*", "*/vendor/*/tests/*"])
@@ -1487,7 +1487,7 @@ class ApiConfig:
 @dataclass
 class ScenariosConfig:
     """Application-aware log scenarios (WordPress, mail, databases, VPN ... see docs/scenarios.md)."""
-    enabled: bool = False
+    enabled: bool = True
     packs: List[str] = field(default_factory=lambda: ["auto"])  # "auto" = detect installed applications
     custom: List[str] = field(default_factory=list)             # extra scenario files (.json/.toml)
     log_overrides: Dict[str, List[str]] = field(default_factory=dict)  # pack -> log paths
