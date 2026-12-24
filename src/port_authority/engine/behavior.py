@@ -146,6 +146,7 @@ def request_target(text: str) -> Optional[str]:
 class _Source:
     ports: Deque[Tuple[float, int]] = field(default_factory=deque)
     conns: Deque[float] = field(default_factory=deque)
+    sweeps: Deque[float] = field(default_factory=deque)  # new connections made while sweeping many ports
     http_errors: Deque[float] = field(default_factory=deque)
     secret_probes: Deque[Tuple[float, str]] = field(default_factory=deque)
 
@@ -214,11 +215,21 @@ class BehaviorTracker:
             _trim(src.conns, now - self.cfg.conn_rate_window)
             distinct = len({p for _, p in src.ports})
             conn_count = len(src.conns)
-        limit = self.cfg.portscan_ports
+            limit = self.cfg.portscan_ports
+            possible = max(3, int(limit * 0.6))
+            if is_new and distinct >= possible:
+                src.sweeps.append(now)
+            _trim(src.sweeps, now - self.cfg.portscan_sweep_window)
+            sweeps = len(src.sweeps)
         if distinct >= limit:
             score, reasons = 85, [f"port scan: {distinct} ports in {self.cfg.portscan_window}s"]
-        elif distinct >= max(3, int(limit * 0.6)):
+        elif distinct >= possible:
             score, reasons = 50, [f"possible port scan: {distinct} ports in {self.cfg.portscan_window}s"]
+        sweep_limit = self.cfg.portscan_sweep_conns
+        if sweep_limit and sweeps >= sweep_limit and distinct >= possible:
+            score = max(score, self.cfg.portscan_sweep_score)
+            reasons.append(f"port sweep: {sweeps} connections across {distinct}+ ports, over and over, in "
+                           f"{self.cfg.portscan_sweep_window}s")
         if conn_count >= self.cfg.conn_rate_limit:
             score = max(score, 80)
             reasons.append(f"connection flood: {conn_count} new connections in {self.cfg.conn_rate_window}s")

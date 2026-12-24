@@ -196,6 +196,13 @@ class BehaviorConfig:
     enabled: bool = True
     portscan_ports: int = 15
     portscan_window: Any = "10s"
+    # A cloud firewall (security group, provider firewall) often lets through only the ports that are open, so
+    # a scan shows up as one source sweeping all of them over and over without ever reaching portscan_ports.
+    # A source that keeps sweeping (this many new connections while touching a "possible port scan" number of
+    # distinct ports, within the window) is a scanner; an uptime monitor checks each service about once a minute.
+    portscan_sweep_conns: int = 40
+    portscan_sweep_window: Any = "2m"
+    portscan_sweep_score: int = 92
     conn_rate_limit: int = 300
     conn_rate_window: Any = "10s"
     http_error_limit: int = 40
@@ -214,6 +221,9 @@ class BehaviorConfig:
         _range("engine.behavior.secret_probe_limit", self.secret_probe_limit, 0, 10_000)
         _range("engine.behavior.secret_probe_score", self.secret_probe_score, 0, 100)
         self.portscan_window = parse_duration(self.portscan_window)
+        self.portscan_sweep_window = parse_duration(self.portscan_sweep_window)
+        _range("engine.behavior.portscan_sweep_score", self.portscan_sweep_score, 0, 100)
+        _range("engine.behavior.portscan_sweep_conns", self.portscan_sweep_conns, 0, 1_000_000)
         self.conn_rate_window = parse_duration(self.conn_rate_window)
         self.http_error_window = parse_duration(self.http_error_window)
         _range("engine.behavior.portscan_ports", self.portscan_ports, 2, 65535)

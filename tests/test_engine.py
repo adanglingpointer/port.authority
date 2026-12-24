@@ -122,6 +122,29 @@ def test_behavior_portscan_and_flood():
     assert score == 0
 
 
+def test_behavior_repeated_sweep_of_the_open_ports_is_banned():
+    """Behind a cloud firewall only the open ports arrive: a scanner sweeps the same 10 over and over."""
+    tracker = BehaviorTracker(BehaviorConfig())  # portscan_ports 15: 10 open ports never reach it
+    open_ports = [22, 25, 53, 80, 143, 443, 465, 993, 8443, 8880]
+    now, score, reasons = 1000.0, 0, []
+    for i in range(60):
+        score, reasons = tracker.observe_connection("203.0.113.9", open_ports[i % 10], True, now + i * 0.9)
+        if score >= 90:
+            break
+    assert score == 92 and any("port sweep" in r for r in reasons) and i < 50
+
+
+def test_behavior_uptime_monitor_checking_every_service_is_not_a_scan():
+    tracker = BehaviorTracker(BehaviorConfig())
+    open_ports = [22, 25, 53, 80, 143, 443, 465, 993, 8443, 8880]
+    worst = 0
+    for minute in range(30):  # every service once a minute, all within a few seconds
+        for j, port in enumerate(open_ports):
+            score, _ = tracker.observe_connection("198.51.100.7", port, True, 1000.0 + minute * 60 + j * 0.3)
+            worst = max(worst, score)
+    assert worst < 90
+
+
 def test_behavior_http_errors():
     tracker = BehaviorTracker(BehaviorConfig(http_error_limit=5))
     for _ in range(4):

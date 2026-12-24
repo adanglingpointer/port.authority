@@ -19,6 +19,15 @@ All notable changes to this project are documented here. The format follows
   blocking too: on Debian 12, Ubuntu 22.04 and 24.04, Rocky Linux 9 and AlmaLinux 9, attacks still running
   when caught were killed, the services that started them kept running, and normal activity was untouched.
 
+- Port sweeps behind a cloud firewall. When a provider firewall lets only the open ports through, a scan
+  shows up as one source sweeping those same few ports again and again, and it never reached
+  `portscan_ports` (15): a scanner on the test server swept its 10 open ports 60 times in 53 seconds and only
+  got "possible port scan" at 50 each time. A source that makes `portscan_sweep_conns` (40) new connections
+  within `portscan_sweep_window` (2 minutes) while touching a possible-scan number of ports now scores
+  `portscan_sweep_score` (92). Its SYNs are dropped, and it is banned once it completes a handshake, since a
+  bare SYN's source can be forged. An uptime monitor that checks every service once a minute stays far
+  below this.
+
 ### Changed
 - Runtime exploit detection (`[runtime]`) is now on by default. (At first it was alert-only; see Added for
   blocking.) It needs root in the host's PID and network namespaces; the Docker
