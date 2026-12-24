@@ -18,7 +18,7 @@ port.authority sits in front of every inbound port. It inspects the first packet
                                                              Prometheus · dashboard · fleet peers · daily digest
 ```
 
-> **Status: alpha (0.1.0).** It works end-to-end and has 620+ tests, but it hasn't been battle-tested on high-traffic production hosts. Start in `monitor` mode, and read [docs/threat-model.md](docs/threat-model.md) for what it can and cannot stop.
+> **Status: alpha (0.1.1).** It works end-to-end and has 620+ tests, but it hasn't been battle-tested on high-traffic production hosts. Start in `monitor` mode, and read [docs/threat-model.md](docs/threat-model.md) for what it can and cannot stop.
 
 ## Features
 

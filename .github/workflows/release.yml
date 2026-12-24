@@ -25,7 +25,9 @@ jobs:
           mkdir -p dist/wheels
           cp dist/*.whl dist/wheels/
           # tomli is only needed on Python < 3.11 (Debian 11, RHEL 9, Ubuntu 22.04)
-          pip download tomli --only-binary=:all: --no-deps --dest dist/wheels
+          # the pure-Python wheel: on a 3.12 runner pip would pick a cp312 build that Python 3.9/3.10 cannot install
+          pip download "tomli>=2.0" --only-binary=:all: --no-deps --implementation py --abi none --platform any \
+            --python-version 3.9 --dest dist/wheels
       - name: Build XDP object (shipped as source + prebuilt object)
         run: |
           sudo apt-get update -qq && sudo apt-get install -y -qq clang llvm libbpf-dev
@@ -84,6 +86,7 @@ jobs:
       matrix:
         include:
           - { image: "debian:12", install: "apt-get update -qq && apt-get install -y -qq ./dist/*_amd64.deb" }
+          - { image: "ubuntu:22.04", install: "apt-get update -qq && apt-get install -y -qq ./dist/*_amd64.deb" }  # Python 3.10: needs tomli
           - { image: "ubuntu:24.04", install: "apt-get update -qq && apt-get install -y -qq ./dist/*_amd64.deb" }
           - { image: "fedora:latest", install: "dnf install -y -q ./dist/*.x86_64.rpm" }
           - { image: "rockylinux:9", install: "dnf install -y -q ./dist/*.x86_64.rpm" }

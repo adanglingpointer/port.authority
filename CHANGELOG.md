@@ -5,6 +5,13 @@ All notable changes to this project are documented here. The format follows
 
 ## [Unreleased]
 
+## [0.1.1] - 2026-12-24
+
+### Fixed
+- The .deb, .rpm, .apk and Arch packages failed to install on Python 3.9 and 3.10 (RHEL/Rocky/Alma 9,
+  Debian 11, Ubuntu 22.04): they carried a tomli wheel built for CPython 3.12 instead of the pure-Python one.
+  The release build now also installs the .deb on Ubuntu 22.04.
+
 ## [0.1.0] - 2026-12-23
 
 First public alpha, field-tested against 3.5 million requests of old web logs and a live server running in enforce

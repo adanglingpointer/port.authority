@@ -4,7 +4,7 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "port-authority"
-version = "0.1.0"
+version = "0.1.1"
 description = "port.authority: an AI-assisted, all-ports intrusion filter for Linux (nftables + NFQUEUE + inline ML + bring-your-own-LLM review)"
 readme = "README.md"
 license = "Apache-2.0"

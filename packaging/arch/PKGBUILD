@@ -1,7 +1,7 @@
 # Maintainer: port.authority contributors
 # AUR package. Build locally with: makepkg -si   (from packaging/arch/, after a release tag exists)
 pkgname=port-authority
-pkgver=0.1.0
+pkgver=0.1.1
 pkgrel=1
 pkgdesc="AI-assisted, all-ports intrusion filter (nftables, NFQUEUE, inline ML, honeypots, threat intel, LLM review)"
 arch=('any')
