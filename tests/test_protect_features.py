@@ -192,6 +192,10 @@ def test_fim_baseline_changes_suid_and_persistence(tmp_path, monkeypatch):
     first = fim.scan()
     assert first["baseline_created"] and first["files"] == 2 and not reports
     (root / "app.conf").write_text("a=2\n")
+    # Same size, and on a fast runner the same timestamp tick as the baseline: a scan trusts an unchanged
+    # stat, so move the mtime on as any later edit would.
+    st = os.stat(root / "app.conf")
+    os.utime(root / "app.conf", ns=(st.st_atime_ns, st.st_mtime_ns + 2_000_000_000))
     (root / ".ssh" / "authorized_keys").write_text("ssh-ed25519 AAAA attacker\n")
     (root / "x.swp").write_text("ignored")
     os.chmod(root / "tool", 0o4755)
