@@ -244,3 +244,33 @@ def test_memory_findings_are_post_exploitation_and_link_to_the_exploit():
                       "process": "java[42]", "reasons": ["fileless code: java[42] has executable memory mapped from "
                                                          "an in-memory file"]})
     assert inc["key"] == "198.51.100.77" and inc["severity"] == "critical" and lists.is_banned("198.51.100.77")
+
+
+def test_setuid_exec_uid_change_is_not_an_escalation(mon):
+    """execve of a setuid-root program reports the euid change just before the exec event (Plesk's wrapper)."""
+    m, root, hits = mon
+    fake_proc(root, 90, "wrapper", "/opt/psa/admin/sbin/wrapper", uid=998)
+    m.uid_event(90, 998, 0, now=100.0)
+    m.exec_event(90)
+    m.flush_uid(now=101.0)
+    assert not any("privilege escalation" in r for _, r in hits) and m.stats["setuid_execs"] == 1
+
+
+def test_uid_change_without_exec_is_still_flagged(mon):
+    m, root, hits = mon
+    fake_proc(root, 91, "php-fpm", "/usr/sbin/php-fpm", uid=33)
+    m.uid_event(91, 33, 0, now=100.0)
+    m.flush_uid(now=100.1)
+    assert hits == []                 # still inside the window
+    m.flush_uid(now=101.0)
+    assert hits and "privilege escalation without exec" in hits[0][1] and "php-fpm" in hits[0][1]
+
+
+def test_uid_change_then_exit_is_judged_with_the_snapshot(mon):
+    m, root, hits = mon
+    d = fake_proc(root, 92, "php-fpm", "/usr/sbin/php-fpm", uid=33)
+    m.uid_event(92, 33, 0, now=100.0)
+    import shutil
+    shutil.rmtree(d)                  # gone by the time it is judged
+    m.exit_event(92)
+    assert hits and hits[0][0] >= 85 and "/usr/sbin/php-fpm" in hits[0][1]

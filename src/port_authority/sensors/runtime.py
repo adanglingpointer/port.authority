@@ -191,7 +191,10 @@ class RuntimeMonitor:
         self._stop = threading.Event()
         self._thread: Optional[threading.Thread] = None
         self.error: Optional[str] = None
-        self.stats = {"execs": 0, "alerts": 0, "uid_changes": 0, "ptrace_attaches": 0, "renames": 0}
+        self.stats = {"execs": 0, "alerts": 0, "uid_changes": 0, "ptrace_attaches": 0, "renames": 0,
+                      "setuid_execs": 0}
+        # uid -> root changes waiting to see whether an exec of the same process follows (see uid_event)
+        self._pending_uid: OrderedDict[int, Tuple[float, int, int, Optional[ProcInfo]]] = OrderedDict()
         self.exec_hooks: list = []  # fn(child: ProcInfo, parent: Optional[ProcInfo]), e.g. Kubernetes policies
         self._kthread: OrderedDict[int, bool] = OrderedDict()
         # set by the daemon when the eBPF agent's commit_creds hook covers privilege changes
@@ -247,7 +250,7 @@ class RuntimeMonitor:
             return st.st_uid == 0 and bool(st.st_mode & stat.S_ISUID)
         return False
 
-    def on_uid(self, tgid: int, ruid: int, euid: int) -> None:
+    def on_uid(self, tgid: int, ruid: int, euid: int, snapshot: Optional[ProcInfo] = None) -> None:
         """Credentials changed without exec. ruid != 0 -> euid 0 is how a kernel or in-process exploit looks."""
         self.stats["uid_changes"] += 1
         before = self._cache.get(tgid)
@@ -259,7 +262,7 @@ class RuntimeMonitor:
             if before is not None:
                 before.uid = ruid
             return
-        proc = read_proc(tgid, self.proc_root) or before or ProcInfo(pid=tgid, uid=ruid)
+        proc = snapshot or read_proc(tgid, self.proc_root) or before or ProcInfo(pid=tgid, uid=ruid)
         if self._setuid_root(proc.exe, tgid):
             return  # setuid-root programs (sudo, su, passwd...) legitimately switch back to root
         identity = before or proc
@@ -275,6 +278,50 @@ class RuntimeMonitor:
                                       f"in memory - a kernel or in-process exploit ({what})")
         proc.uid = ruid
         self._remember(proc)
+
+    # An exec of a setuid-root program raises euid inside execve, and the kernel reports that uid change just
+    # before the exec event. Judged on its own it looks exactly like an in-process escalation, and by the time
+    # /proc is read the program may already have exec'd something else (Plesk's setuid wrapper does this many
+    # times a minute), so the setuid check races. So a non-root -> root change is held for a moment: an exec of
+    # the same process right after it marks it as an exec-time change, which only setuid/file-capability
+    # programs can cause. Anything else (no exec, or the process exits first) is judged as before.
+    UID_EXEC_WINDOW = 0.5
+
+    def uid_event(self, tgid: int, ruid: int, euid: int, now: Optional[float] = None) -> None:
+        if euid == 0 and ruid != 0 and not self.uid_superseded():
+            # read /proc now, while the process is still what made the change
+            snap = read_proc(tgid, self.proc_root)
+            self._pending_uid[tgid] = (time.monotonic() if now is None else now, ruid, euid, snap)
+            while len(self._pending_uid) > 4096:
+                old, (_, r, e, sn) = self._pending_uid.popitem(last=False)
+                self.on_uid(old, r, e, sn)  # never drop one unjudged
+            return
+        self.on_uid(tgid, ruid, euid)
+
+    def exec_event(self, tgid: int) -> None:
+        if self._pending_uid.pop(tgid, None) is not None:
+            self.stats["setuid_execs"] += 1
+            self.stats["uid_changes"] += 1
+            before = self._cache.get(tgid)
+            if before is not None:
+                before.uid = 0
+        self.on_exec(tgid)
+
+    def exit_event(self, tgid: int) -> None:
+        pending = self._pending_uid.pop(tgid, None)
+        if pending is not None:
+            self.on_uid(tgid, pending[1], pending[2], pending[3])
+        self._cache.pop(tgid, None)
+        self._kthread.pop(tgid, None)
+
+    def flush_uid(self, now: Optional[float] = None) -> None:
+        now = time.monotonic() if now is None else now
+        while self._pending_uid:
+            tgid, (seen, ruid, euid, snap) = next(iter(self._pending_uid.items()))
+            if now - seen < self.UID_EXEC_WINDOW:
+                break
+            del self._pending_uid[tgid]
+            self.on_uid(tgid, ruid, euid, snap)
 
     def on_ptrace(self, target_tgid: int, tracer_tgid: int) -> None:
         if tracer_tgid == 0:
@@ -400,22 +447,28 @@ class RuntimeMonitor:
                 time.sleep(1)
                 continue
             for kind, fields in parse_events(data):
-                try:
-                    if kind == "fork":
-                        self.on_fork(fields[1], fields[3])
-                    elif kind == "exec":
-                        self.on_exec(fields[1])
-                    elif kind == "exit":
-                        self._cache.pop(fields[1], None)
-                        self._kthread.pop(fields[1], None)
-                    elif kind == "uid":
-                        self.on_uid(fields[1], fields[2], fields[3])
-                    elif kind == "ptrace":
-                        self.on_ptrace(fields[1], fields[3])
-                    elif kind == "comm":
-                        self.on_comm(fields[0], fields[1], str(fields[2]))
-                except Exception:
-                    log.exception("runtime event handling failed")
+                self.dispatch(kind, fields)
+            try:
+                self.flush_uid()
+            except Exception:
+                log.exception("runtime event handling failed")
+
+    def dispatch(self, kind: str, fields: tuple) -> None:
+        try:
+            if kind == "fork":
+                self.on_fork(fields[1], fields[3])
+            elif kind == "exec":
+                self.exec_event(fields[1])
+            elif kind == "exit":
+                self.exit_event(fields[1])
+            elif kind == "uid":
+                self.uid_event(fields[1], fields[2], fields[3])
+            elif kind == "ptrace":
+                self.on_ptrace(fields[1], fields[3])
+            elif kind == "comm":
+                self.on_comm(fields[0], fields[1], str(fields[2]))
+        except Exception:
+            log.exception("runtime event handling failed")
 
     def stop(self) -> None:
         self._stop.set()

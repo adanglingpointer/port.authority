@@ -10,6 +10,12 @@ All notable changes to this project are documented here. The format follows
   exist on the host (Plesk's `/opt/psa/admin/bin/*` helpers, for example) were reported as "privilege
   escalation without exec" at score 85. The setuid check now looks through `/proc/<pid>/exe` first. A
   uid change from a process that exited before it could be inspected is now logged at a low score instead.
+- Runtime monitor: an exec of a setuid-root program reports its uid change just before the exec event, and a
+  wrapper that execs again at once (Plesk's `/opt/psa/admin/sbin/wrapper` runs `postconf`, `journalctl`,
+  `sd-run` and others this way many times a minute) beat the setuid check, so each run was flagged at 85.
+  A non-root to root change is now held for half a second, with a `/proc` snapshot taken at once, and is
+  treated as an exec-time change when an exec of the same process follows. A change with no exec, or one
+  from a process that exits first, is judged as before.
 
 ## [0.1.1] - 2026-12-24
 
