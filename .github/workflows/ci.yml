@@ -81,6 +81,8 @@ jobs:
         run: |
           sudo DEBIAN_FRONTEND=noninteractive apt-get install -y -qq mariadb-server postgresql exim4-daemon-light \
             dovecot-imapd swaks vsftpd nginx apache2 curl
+          # the runner's AppArmor profile keeps mariadbd to /var/lib/mysql; the test's private instance lives in /tmp
+          [ -f /etc/apparmor.d/mariadbd ] && sudo apparmor_parser -R /etc/apparmor.d/mariadbd || true
           sudo -E env "PATH=$PATH" sh tests/live/service_logs_live.sh
 
   distro-smoke:

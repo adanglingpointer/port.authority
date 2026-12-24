@@ -28,11 +28,11 @@ inside() {  # run a script in a fresh network namespace with loopback up
 # ---------------------------------------------------------------------------------------------- MariaDB
 if have mariadbd && have mariadb-install-db && have mariadb && id mysql >/dev/null 2>&1; then
     D="$WORK/mysql"; mkdir "$D"; chown mysql "$D"
-    # Ubuntu 26.04 confines mariadbd with AppArmor to /var/lib/mysql: a data directory here needs it unconfined
-    AA=""; have aa-exec && aa-exec -p unconfined true 2>/dev/null && AA="aa-exec -p unconfined"
+    # Ubuntu 26.04 confines mariadbd with AppArmor to /var/lib/mysql, which also covers a binary started from
+    # here (the profile attaches to the path). CI unloads that profile first; elsewhere the denials are shown.
     inside <<SH
-$AA mariadb-install-db --datadir=$D --user=mysql --skip-test-db >$D/install.log 2>&1
-$AA mariadbd --user=mysql --datadir=$D --socket=$D/s.sock --pid-file=$D/pid --port=3307 --bind-address=127.0.0.1 \
+mariadb-install-db --datadir=$D --user=mysql --skip-test-db >$D/install.log 2>&1
+mariadbd --user=mysql --datadir=$D --socket=$D/s.sock --pid-file=$D/pid --port=3307 --bind-address=127.0.0.1 \
     --log-error=$D/error.log --log-warnings=2 --skip-name-resolve >$D/start.log 2>&1 &
 PID=\$!
 for i in 1 2 3 4 5 6 7 8 9 10 11 12 13 14 15; do [ -S $D/s.sock ] && break; sleep 1; done
@@ -49,7 +49,8 @@ SH
     grep "Access denied" "$D/error.log" > "$WORK/logs/mariadb.log" 2>/dev/null || {
         echo "mariadb ($(mariadbd --version 2>/dev/null)) logged no 'Access denied' line; its own output and log:"
         tail -20 "$D/install.log" "$D/start.log" "$D/error.log" 2>/dev/null | sed 's/^/     | /'
-        dmesg 2>/dev/null | grep -i 'apparmor.*denied.*mariadb' | tail -5 | sed 's/^/     | /'; }
+        dmesg 2>/dev/null | grep -i 'apparmor.*denied.*mariadb' | tail -5 | sed 's/^/     | /'
+        echo "     (AppArmor? sudo apparmor_parser -R /etc/apparmor.d/mariadbd for the test, then reload it)"; }
 else
     echo "skip mariadb (not installed)"
 fi
