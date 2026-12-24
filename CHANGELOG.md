@@ -16,6 +16,11 @@ All notable changes to this project are documented here. The format follows
   A non-root to root change is now held for half a second, with a `/proc` snapshot taken at once, and is
   treated as an exec-time change when an exec of the same process follows. A change with no exec, or one
   from a process that exits first, is judged as before.
+- Runtime monitor: a root process that moves its real uid to a user while keeping euid 0 was reported as
+  "privilege escalation without exec" at 85. `su` run by root does this in its PAM session (pam_keyinit's
+  `setreuid(user, -1)`), so Plesk's spam training, which runs `su - popuser -c sa-learn ...` for every
+  mailbox, raised about 20 alerts a run. A process already known to be root is no longer flagged for
+  this; one that dropped to a user and then regains root without an exec still is.
 
 ## [0.1.1] - 2026-12-24
 

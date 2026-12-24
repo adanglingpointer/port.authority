@@ -274,3 +274,29 @@ def test_uid_change_then_exit_is_judged_with_the_snapshot(mon):
     shutil.rmtree(d)                  # gone by the time it is judged
     m.exit_event(92)
     assert hits and hits[0][0] >= 85 and "/usr/sbin/php-fpm" in hits[0][1]
+
+
+def test_root_process_moving_its_real_uid_is_not_an_escalation(mon):
+    # Plesk's spam training runs `su - popuser -c sa-learn ...` as root. su's PAM session (pam_keyinit) does
+    # setreuid(popuser, -1) while staying euid 0, and /proc/<pid>/exe can't be read from the container then.
+    m, root, hits = mon
+    d = fake_proc(root, 93, "su", "", uid=0)
+    (d / "cmdline").write_bytes(b"su\0-\0popuser\0-c\0/usr/bin/sa-learn --sync\0")
+    m.on_exec(93)
+    hits.clear()
+    (d / "status").write_text("Name:\tsu\nPPid:\t1\nUid:\t30\t0\t0\t0\n")
+    m.uid_event(93, 30, 0, now=100.0)
+    m.flush_uid(now=101.0)
+    assert not any("privilege escalation" in r for _, r in hits) and m.stats["root_ruid_moves"] == 1
+
+
+def test_dropped_root_then_regained_is_still_flagged(mon):
+    m, root, hits = mon
+    d = fake_proc(root, 94, "su", "", uid=0)
+    (d / "cmdline").write_bytes(b"su\0-\0popuser\0")
+    m.on_exec(94)
+    hits.clear()
+    m.on_uid(94, 30, 30)              # fully became popuser
+    m.uid_event(94, 30, 0, now=100.0)  # and then root again, with no exec
+    m.flush_uid(now=101.0)
+    assert hits and "privilege escalation without exec" in hits[0][1]

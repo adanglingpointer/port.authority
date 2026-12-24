@@ -192,7 +192,7 @@ class RuntimeMonitor:
         self._thread: Optional[threading.Thread] = None
         self.error: Optional[str] = None
         self.stats = {"execs": 0, "alerts": 0, "uid_changes": 0, "ptrace_attaches": 0, "renames": 0,
-                      "setuid_execs": 0}
+                      "setuid_execs": 0, "root_ruid_moves": 0}
         # uid -> root changes waiting to see whether an exec of the same process follows (see uid_event)
         self._pending_uid: OrderedDict[int, Tuple[float, int, int, Optional[ProcInfo]]] = OrderedDict()
         self.exec_hooks: list = []  # fn(child: ProcInfo, parent: Optional[ProcInfo]), e.g. Kubernetes policies
@@ -261,6 +261,12 @@ class RuntimeMonitor:
         if euid != 0 or ruid == 0:
             if before is not None:
                 before.uid = ruid
+            return
+        if before is not None and before.uid == 0:
+            # Already root, and it stays root: a root process that moves its real uid to a user while keeping
+            # euid 0 (su and PAM's pam_keyinit do setreuid(user, -1) and back) gains nothing. An escalation
+            # needs a process that was not root. Its uid stays 0 here; dropping euid later updates it.
+            self.stats["root_ruid_moves"] += 1
             return
         proc = snapshot or read_proc(tgid, self.proc_root) or before or ProcInfo(pid=tgid, uid=ruid)
         if self._setuid_root(proc.exe, tgid):
