@@ -65,7 +65,7 @@ def test_execmem_learning(tmp_path):
 
 def test_memaccess_creds_files_connects(tmp_path, monkeypatch):
     # /bin/su is setuid root on most distros, but not on Alpine (busybox): do not depend on the host
-    monkeypatch.setattr("port_authority.sensors.ebpf.setuid_root", lambda exe: exe.endswith("/su"))
+    monkeypatch.setattr("port_authority.sensors.ebpf.setuid_root", lambda exe, *_: exe.endswith("/su"))
     now = [1000.0]
     s, hits = sensor(tmp_path, clock=lambda: now[0])
     s.handle({"type": "memaccess", "pid": 101, "uid": 0, "comm": "gdb", "target": 201, "target_comm": "nginx"})

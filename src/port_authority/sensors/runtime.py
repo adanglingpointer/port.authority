@@ -236,13 +236,16 @@ class RuntimeMonitor:
         self.stats["alerts"] += 1
         self.report(proc, other or ProcInfo(pid=proc.ppid), score, reason)
 
-    @staticmethod
-    def _setuid_root(exe: str) -> bool:
-        try:
-            st = os.stat(exe.replace(" (deleted)", ""))
-        except OSError:
-            return False
-        return st.st_uid == 0 and bool(st.st_mode & stat.S_ISUID)
+    def _setuid_root(self, exe: str, pid: Optional[int] = None) -> bool:
+        """A setuid-root program; /proc/<pid>/exe first, so it also works from a container (see ebpf.setuid_root)."""
+        candidates = ([f"{self.proc_root}/{pid}/exe"] if pid else []) + ([exe.replace(" (deleted)", "")] if exe else [])
+        for path in candidates:
+            try:
+                st = os.stat(path)
+            except OSError:
+                continue
+            return st.st_uid == 0 and bool(st.st_mode & stat.S_ISUID)
+        return False
 
     def on_uid(self, tgid: int, ruid: int, euid: int) -> None:
         """Credentials changed without exec. ruid != 0 -> euid 0 is how a kernel or in-process exploit looks."""
@@ -257,14 +260,19 @@ class RuntimeMonitor:
                 before.uid = ruid
             return
         proc = read_proc(tgid, self.proc_root) or before or ProcInfo(pid=tgid, uid=ruid)
-        if self._setuid_root(proc.exe):
+        if self._setuid_root(proc.exe, tgid):
             return  # setuid-root programs (sudo, su, passwd...) legitimately switch back to root
         identity = before or proc
         service = self.is_service(identity) or ruid in self._service_uids
         score = self.cfg.privesc_score if service else max(0, self.cfg.privesc_score - 10)
         who = identity.describe() if before else proc.describe()
+        what = proc.exe or proc.comm
+        if not what:
+            # gone before it could be read: most often a short-lived setuid program. Kept for the record, not alarming;
+            # an exploit that keeps root shows up again (a shell it starts, files it opens).
+            score, what = min(score, 40), "the process had already exited, so its program could not be checked"
         self._flag(proc, None, score, f"privilege escalation without exec: {who} (real uid {ruid}) became root "
-                                      f"in memory - a kernel or in-process exploit ({proc.exe or proc.comm})")
+                                      f"in memory - a kernel or in-process exploit ({what})")
         proc.uid = ruid
         self._remember(proc)
 

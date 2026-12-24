@@ -5,6 +5,12 @@ All notable changes to this project are documented here. The format follows
 
 ## [Unreleased]
 
+### Fixed
+- Runtime monitor: when port.authority runs in a container with `pid: host`, setuid-root programs that only
+  exist on the host (Plesk's `/opt/psa/admin/bin/*` helpers, for example) were reported as "privilege
+  escalation without exec" at score 85. The setuid check now looks through `/proc/<pid>/exe` first. A
+  uid change from a process that exited before it could be inspected is now logged at a low score instead.
+
 ## [0.1.1] - 2026-12-24
 
 ### Fixed

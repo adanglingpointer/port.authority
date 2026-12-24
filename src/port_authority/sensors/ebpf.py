@@ -84,12 +84,18 @@ def dest_class(addr: str, port: int) -> Optional[str]:
     return f"{net}:{port}"
 
 
-def setuid_root(exe: str) -> bool:
-    try:
-        st = os.stat(exe.replace(" (deleted)", ""))
-    except OSError:
-        return False
-    return st.st_uid == 0 and bool(st.st_mode & stat.S_ISUID)
+def setuid_root(exe: str, pid: Optional[int] = None, proc_root: str = "/proc") -> bool:
+    """Is the program a setuid-root file? /proc/<pid>/exe is tried first: it reaches the file in the process's
+    own mount namespace, so this also works when port.authority runs in a container (pid: host) and the
+    program's path does not exist there (Plesk's /opt/psa/admin/bin/* seen from the port.authority image)."""
+    candidates = ([f"{proc_root}/{pid}/exe"] if pid else []) + ([exe.replace(" (deleted)", "")] if exe else [])
+    for path in candidates:
+        try:
+            st = os.stat(path)
+        except OSError:
+            continue
+        return st.st_uid == 0 and bool(st.st_mode & stat.S_ISUID)
+    return False
 
 
 def _not_permitted(error: Optional[str]) -> bool:
@@ -418,7 +424,7 @@ class EbpfSensor:
                        f"process memory access: {info.describe()} ({info.exe or ev.get('comm')}) opened the memory of "
                        f"{target.describe()} for reading/writing (ptrace, process_vm_* or /proc/<pid>/mem)")
         elif kind == "creds":
-            if setuid_root(info.exe):
+            if setuid_root(info.exe, info.pid, self.proc_root):
                 return
             self._flag(info, (info.pid, "creds"), cfg.creds_score,
                        f"kernel-level privilege escalation: {info.describe()} (uid {ev.get('old_uid')}) was made root "

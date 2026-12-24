@@ -165,9 +165,38 @@ def test_privilege_escalation_without_exec(mon):
 def test_setuid_binary_regaining_root_is_ignored(mon, tmp_path):
     m, root, hits = mon
     fake_proc(root, 60, "sudo", "/usr/bin/sudo", uid=1000)
-    m._setuid_root = lambda exe: exe == "/usr/bin/sudo"
+    m._setuid_root = lambda exe, pid=None: exe == "/usr/bin/sudo"
     m.on_uid(60, 1000, 0)
     assert hits == []
+
+
+def test_setuid_check_follows_proc_exe(mon, tmp_path):
+    """From a container (pid: host) the program's path may not exist there; /proc/<pid>/exe still reaches it."""
+    m, root, hits = mon
+    calls = []
+    real_stat = os.stat
+
+    def fake_stat(path, *a, **k):
+        calls.append(str(path))
+        if str(path) == f"{root}/70/exe":
+            return os.stat_result((0o104755, 0, 0, 1, 0, 0, 0, 0, 0, 0))
+        return real_stat(path, *a, **k)
+
+    fake_proc(root, 70, "filemng", "/opt/psa/admin/bin/filemng", uid=998)
+    import port_authority.sensors.runtime as rt
+    orig = rt.os.stat
+    rt.os.stat = fake_stat
+    try:
+        m.on_uid(70, 998, 0)
+    finally:
+        rt.os.stat = orig
+    assert hits == [] and calls[0] == f"{root}/70/exe"
+
+
+def test_uid_change_of_vanished_process_is_low(mon):
+    m, root, hits = mon
+    m.on_uid(80, 998, 0)          # gone before /proc could be read: nothing to check
+    assert hits and hits[0][0] <= 40 and "already exited" in hits[0][1]
 
 
 def test_ptrace_injection(mon):
