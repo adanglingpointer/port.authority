@@ -284,6 +284,11 @@ if [[ $WITH_EBPF -eq 1 ]]; then
   log "installed /usr/lib/port-authority/pa-ebpf (enable detection with [ebpf] enabled = true; the CVE shields use it right away)"
 fi
 
+# desktop prompt for [runtime] blocks; it starts only in graphical sessions, and only answers for admins
+if [[ -d /etc/xdg ]]; then
+  install -D -m 0644 "$SRC/packaging/xdg/port-authority-agent.desktop" /etc/xdg/autostart/port-authority-agent.desktop
+fi
+
 # --------------------------------------------------------------------- 4. kernel
 if [[ $NO_KERNEL -eq 0 ]]; then
   install -D -m 0644 "$SRC/packaging/modules-load.d/port-authority.conf" /etc/modules-load.d/port-authority.conf

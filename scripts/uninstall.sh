@@ -34,7 +34,7 @@ fi
 echo "==> removing files"
 rm -rf /opt/port-authority /usr/share/port-authority
 rm -f /usr/local/bin/port-authority /etc/sudoers.d/port-authority \
-      /etc/modules-load.d/port-authority.conf /etc/sysctl.d/90-port-authority.conf \
+      /etc/modules-load.d/port-authority.conf /etc/sysctl.d/90-port-authority.conf /etc/xdg/autostart/port-authority-agent.desktop /run/motd.d/port-authority \
       /etc/modprobe.d/port-authority-shields.conf
 if [[ -L /usr/bin/port-authority ]]; then rm -f /usr/bin/port-authority; fi
 

@@ -508,6 +508,52 @@ def cmd_playbook(args) -> int:
     return _remote(args, "playbook.status", None)
 
 
+def _render_runtime(r: dict) -> str:
+    g = r.get("guard") or {}
+    lines = [f"runtime monitor: {'on' if r.get('active') else 'off'}" + (f" ({r['error']})" if r.get("error") else "")]
+    if g:
+        until = "learning until " + _when(g["learning_until"]) if g.get("learning") else "learned"
+        lines.append(f"blocking: {g['action']} at score {g['block_score']}+, {g['mode']} mode, {until} "
+                     f"({g['learned']} normal pairs)")
+        lines.append(f"desktop prompt: {'on' if g.get('desktop_prompt') else 'off'}, "
+                     f"{len(g.get('desktop_agents') or [])} agent(s) listening")
+        lines.append(f"blocked {g['blocked']}, would block {g['would_block']}, prompts {g['prompts']}")
+        for name in ("allowed", "always_blocked"):
+            if g.get(name):
+                lines.append(f"{name.replace('_', ' ')}: " + ", ".join(g[name]))
+    return "\n".join(lines)
+
+
+def cmd_runtime(args) -> int:
+    a = args.action
+    if a == "list":
+        return _remote(args, "runtime.list", lambda rows: _table(
+            [[r["id"], _when(r["ts"]), r["action"], r["process"], r.get("parent") or "-", r["key"]] for r in rows],
+            ["ID", "WHEN", "DONE", "PROCESS", "STARTED BY", "KEY"]), limit=args.limit)
+    if a == "allow":
+        return _remote(args, "runtime.allow", lambda r: f"allowed from now on: {r['allowed']}", id=args.id)
+    if a == "block":
+        return _remote(args, "runtime.block", lambda r: f"{'always blocked' if r['always'] else 'no longer allowed'}: "
+                       f"{r['blocked']}", id=args.id, always=not args.once)
+    if a == "forget":
+        return _remote(args, "runtime.forget", lambda r: ("forgotten: " if r["found"] else "not known: ") + r["forgotten"],
+                       key=args.key)
+    if a == "relearn":
+        return _remote(args, "runtime.relearn", lambda r: f"learning again until {_when(r['learning_until'])}; "
+                       "nothing is blocked until then")
+    return _remote(args, "runtime.status", _render_runtime)
+
+
+def cmd_desktop_agent(args) -> int:
+    import logging
+
+    from .control.client import ControlClient
+    from .desktop_agent import run
+    logging.basicConfig(level=logging.DEBUG if args.verbose else logging.WARNING)
+    client = _cli()._client(args)
+    return run(ControlClient(client.path, timeout=40))
+
+
 def cmd_hub(args) -> int:
     a = args.action
     if a == "status":
@@ -674,6 +720,23 @@ def register(sub, sp: Callable, lsub=None) -> None:
     sp(ps, "approve", help="run a pending playbook (admin)").add_argument("id")
     sp(ps, "deny", help="discard a pending playbook run (admin)").add_argument("id")
     p.set_defaults(func=cmd_playbook)
+
+    p = sp(sub, "runtime", help="runtime exploit detection and blocking")
+    rs = p.add_subparsers(dest="action")
+    sp(rs, "status")
+    sp(rs, "list", help="recent detections and what was done").add_argument("--limit", type=int, default=50)
+    sp(rs, "allow", help="allow what a detection was about, from now on (admin)").add_argument("id")
+    x = sp(rs, "block", help="block what a detection was about, every time without asking (admin)")
+    x.add_argument("id")
+    x.add_argument("--once", action="store_true", help="only take back an Allow; ask (or kill) next time")
+    x.add_argument("--always", action="store_true", help="the default")
+    sp(rs, "forget", help="drop a learned, allowed or always-blocked key (admin)").add_argument("key")
+    sp(rs, "relearn", help="forget what was learned and learn again, blocking nothing meanwhile (admin)")
+    p.set_defaults(func=cmd_runtime, action="status")
+
+    p = sp(sub, "desktop-agent", help="ask at the desktop about stopped processes (runs in your login session)")
+    p.add_argument("--verbose", action="store_true")
+    p.set_defaults(func=cmd_desktop_agent)
 
     p = sp(sub, "ebpf", help="the pa-ebpf kernel agent (real-time in-memory attack detection/blocking)")
     es = p.add_subparsers(dest="action")

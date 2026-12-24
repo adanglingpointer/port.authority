@@ -43,6 +43,7 @@ class AdvancedMixin(DaemonBase):
         # None whenever the feature is off: check before use
         self.dns_monitor = self.nfqueue_dns = self.tarpit = None
         self.pods = self.runtime_monitor = self.memwatch = self.ebpf = None
+        self.runtime_guard: Any = None
         self._suricata_thread: Optional[threading.Thread] = None
         self.commands.update({
             # LLM cost guard
@@ -80,8 +81,20 @@ class AdvancedMixin(DaemonBase):
             "cve.status": (ROLE_VIEWER, lambda a, i: {**self.cve.status(), "report": self.cve.report}),
             "cve.scan": (ROLE_ADMIN, lambda a, i: self.cve.scan()),
             # host defence
-            "runtime.status": (ROLE_VIEWER, lambda a, i: self.runtime_monitor.status() if self.runtime_monitor
-                               else {"enabled": False}),
+            "runtime.status": (ROLE_VIEWER, lambda a, i: {**(self.runtime_monitor.status() if self.runtime_monitor
+                               else {"enabled": False}), **({"guard": self.runtime_guard.status()}
+                                                            if self.runtime_guard else {})}),
+            "runtime.list": (ROLE_VIEWER, lambda a, i: self._guard().list(_arg(a, "limit", int, 50))),
+            "runtime.allow": (ROLE_ADMIN, lambda a, i: self._guard().allow(_arg(a, "id"), by=i.user)),
+            "runtime.block": (ROLE_ADMIN, lambda a, i: self._guard().block(_arg(a, "id"), bool(a.get("always", True)),
+                                                                            by=i.user)),
+            "runtime.forget": (ROLE_ADMIN, lambda a, i: self._guard().forget(_arg(a, "key"))),
+            "runtime.relearn": (ROLE_ADMIN, lambda a, i: self._guard().relearn()),
+            # the desktop agent: long-poll for a prompt, then answer it
+            "runtime.prompt.next": (ROLE_ADMIN, lambda a, i: {"prompt": self._guard().desktop.poll(
+                i.uid, _arg(a, "wait", float, 20.0))}),
+            "runtime.prompt.answer": (ROLE_ADMIN, lambda a, i: {"accepted": self._guard().desktop.answer(
+                _arg(a, "id"), _arg(a, "answer"), i.user)}),
             "ebpf.status": (ROLE_VIEWER, lambda a, i: self.ebpf.status() if self.ebpf else {"enabled": False}),
             "ebpf.relearn": (ROLE_ADMIN, lambda a, i: self._ebpf_required().relearn()),
             "ebpf.check": (ROLE_ADMIN, lambda a, i: self._ebpf_check()),
@@ -207,7 +220,10 @@ class AdvancedMixin(DaemonBase):
         cfg = self.cfg
         if self.enable_sensors:
             if cfg.runtime.enabled:
+                from .runtime_guard import RuntimeGuard
                 from .sensors.runtime import RuntimeMonitor
+                self.runtime_guard = RuntimeGuard(lambda: self.cfg.runtime, self.mode, bus=self.bus,
+                                                  state_dir=cfg.general.state_dir)
                 self.runtime_monitor = RuntimeMonitor(cfg.runtime, self._report_runtime)
                 self.runtime_monitor.start()
                 if self.runtime_monitor.error:
@@ -274,8 +290,22 @@ class AdvancedMixin(DaemonBase):
                           process=f"{child.comm}[{child.pid}]")
         excerpt = f"{parent.comm}[{parent.pid}] uid={parent.uid} -> {child.exe} {child.cmdline}"[:1000] if parent \
             else f"{child.exe} {child.cmdline}"[:1000]
-        self.pipeline.report(obs, score, [reason], excerpt=excerpt, alert_kind="runtime", escalate=False,
+        reasons = [reason]
+        if self.runtime_guard is not None:
+            try:
+                rec = self.runtime_guard.handle(child, parent, score, reason)
+            except Exception:  # noqa: BLE001 - blocking must never stop the reporting
+                log.exception("runtime guard failed")
+            else:
+                if rec["action"] != "alert":
+                    reasons.append(f"runtime guard: {rec['action'].replace('_', ' ')} ({rec['key']}, id {rec['id']})")
+        self.pipeline.report(obs, score, reasons, excerpt=excerpt, alert_kind="runtime", escalate=False,
                              enforce_actions=False)
+
+    def _guard(self):
+        if self.runtime_guard is None:
+            raise ValueError("runtime detection is off ([runtime] enabled = false) or not running here")
+        return self.runtime_guard
 
     def _report_memory(self, proc, score: int, reason: str) -> None:
         obs = Observation(sensor="memory", src_ip="local", direction="local", proto="",

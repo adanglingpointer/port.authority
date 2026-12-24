@@ -118,7 +118,7 @@ class AlertDispatcher:
                 pending = self._pending_bans.pop(str(alert["ip"]), None)
             if pending is not None:
                 alert = {**alert, "body": (alert.get("body") or "") + f"\n{pending[1]['title']}"}
-        key = (alert.get("kind", ""), str(alert.get("ip")))
+        key = (alert.get("kind", ""), str(alert.get("dedup") or alert.get("ip")))
         now = time.time()
         with self._lock:
             if alert.get("kind") not in ("digest", "test") and now - self._recent.get(key, 0) < DEDUP_WINDOW:

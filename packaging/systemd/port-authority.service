@@ -19,10 +19,11 @@ TimeoutStopSec=15
 #   DAC_READ_SEARCH  read web server logs owned by other users (nginx/apache/adm)
 #   CHOWN            give the control socket to the port-authority group
 #   NET_BIND_SERVICE honeypot listeners on ports below 1024 (telnet, smb, ...)
+#   KILL             stop a process that the runtime monitor caught being exploited ([runtime] action)
 # Optional extra capabilities live in drop-ins (see port-authority.service.d/):
 #   outbound-attribution.conf  CAP_SYS_PTRACE  (name the process behind a suspicious outbound connection)
 #   xdp.conf                   CAP_BPF ...     (XDP fast path)
-CapabilityBoundingSet=CAP_NET_ADMIN CAP_NET_RAW CAP_DAC_READ_SEARCH CAP_CHOWN CAP_NET_BIND_SERVICE
+CapabilityBoundingSet=CAP_NET_ADMIN CAP_NET_RAW CAP_DAC_READ_SEARCH CAP_CHOWN CAP_NET_BIND_SERVICE CAP_KILL
 AmbientCapabilities=
 NoNewPrivileges=yes
 
@@ -39,6 +40,8 @@ ProtectSystem=strict
 ReadWritePaths=/etc/port-authority /var/lib/port-authority /run/port-authority /var/log/port-authority
 # [shields] CVE-2026-53266: this one file only (it blocks one kernel module from loading)
 ReadWritePaths=-/etc/modprobe.d/port-authority-shields.conf
+# [runtime] blocks are summarized in the SSH login message (pam_motd reads /run/motd.d)
+ReadWritePaths=-/run/motd.d
 ProtectHome=yes
 PrivateTmp=yes
 PrivateDevices=yes

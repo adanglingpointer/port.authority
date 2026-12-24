@@ -5,9 +5,23 @@ All notable changes to this project are documented here. The format follows
 
 ## [Unreleased]
 
+### Added
+- Runtime blocking, on by default (`[runtime] action = "block"`, enforce mode only). A runtime detection
+  scoring `block_score` (90) or more freezes the process and everything it started, then kills them; the
+  service that started it keeps running. The first `learn_period` (24 hours) blocks nothing and learns what
+  this machine's services normally start; root without exec, memory execution, injection and disguise are
+  never learned. At a desktop, `port-authority desktop-agent` (autostarted for admins) asks Allow / Block
+  once / Block permanently while the process stays frozen, and no answer in 60 seconds blocks it. On a
+  server it is killed and reported through the alert channels (`runtime_block`), the journal and the SSH
+  login message, with the commands that undo it. New commands: `port-authority runtime status|list|allow|
+  block|forget|relearn`. Never PID 1, the daemon, or `runtime.protect_processes` (by program file), and
+  never a reused PID. The systemd unit gains `CAP_KILL` for this. `scripts/distro-check/run.sh` now checks
+  blocking too: on Debian 12, Ubuntu 22.04 and 24.04, Rocky Linux 9 and AlmaLinux 9, attacks still running
+  when caught were killed, the services that started them kept running, and normal activity was untouched.
+
 ### Changed
-- Runtime exploit detection (`[runtime]`) is now on by default. It stays alert-only: it raises alerts and
-  never kills or bans by itself. It needs root in the host's PID and network namespaces; the Docker
+- Runtime exploit detection (`[runtime]`) is now on by default. (At first it was alert-only; see Added for
+  blocking.) It needs root in the host's PID and network namespaces; the Docker
   compose file now sets `pid: host`, and without them the monitor logs a warning explaining what is
   missing and stays off. Checked on Debian 12, Ubuntu 22.04 and 24.04, Rocky Linux 9 and AlmaLinux 9
   with `scripts/distro-check/run.sh`: no alerts for normal activity, and all five attack-like tests
