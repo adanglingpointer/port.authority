@@ -68,3 +68,11 @@ body:not(.is-admin) .admin-only { display: none; }
 .meter > span { display: block; height: 100%; background: var(--accent, #3b82f6); }
 .meter.hot > span { background: var(--warn); } .meter.full > span { background: var(--bad); }
 .sev-critical { color: var(--bad); font-weight: 600; } .sev-high { color: var(--warn); font-weight: 600; }
+
+.setup fieldset { border: 1px solid var(--chip); border-radius: 6px; margin: 0 0 12px; padding: 8px 12px; }
+.setup legend { padding: 0 4px; }
+.setup label { display: block; margin: 4px 0; }
+.setup-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(220px, 1fr)); gap: 4px 12px; margin: 0 0 6px 22px; }
+.setup-grid input { width: 100%; box-sizing: border-box; }
+.setup-found { margin: 4px 0 12px; padding-left: 18px; }
+[hidden] { display: none !important; }

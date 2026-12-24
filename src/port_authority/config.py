@@ -1958,19 +1958,60 @@ def load_config(path: Optional[Union[str, Path]] = None) -> Config:
     """Load and validate configuration. A missing *default* config yields built-in defaults."""
     explicit = path is not None
     p = Path(path) if path else DEFAULT_CONFIG_PATH
+    raw: Dict[str, Any] = {}
     if not p.exists():
         if explicit:
             raise ConfigError(f"config file not found: {p}")
-        return Config()
-    try:
-        with open(p, "rb") as fh:
-            raw = tomllib.load(fh)
-    except tomllib.TOMLDecodeError as exc:
-        raise ConfigError(f"{p}: {exc}") from None
+        if not config_dropins(p):
+            return Config()
+    else:
+        try:
+            with open(p, "rb") as fh:
+                raw = tomllib.load(fh)
+        except tomllib.TOMLDecodeError as exc:
+            raise ConfigError(f"{p}: {exc}") from None
     top_known = {f.name for f in fields(Config)} - {"path"}
+    for extra in config_dropins(p):
+        try:
+            with open(extra, "rb") as fh:
+                more = tomllib.load(fh)
+        except tomllib.TOMLDecodeError as exc:
+            raise ConfigError(f"{extra}: {exc}") from None
+        except OSError as exc:
+            raise ConfigError(f"{extra}: {exc.strerror or exc}") from None
+        unknown = sorted(set(more) - top_known)
+        if unknown:
+            raise ConfigError(f"{extra}: unknown section(s): {', '.join(unknown)}")
+        raw = merge_config(raw, more)
     unknown = sorted(set(raw) - top_known)
     if unknown:
         raise ConfigError(f"{p}: unknown section(s): {', '.join(unknown)}")
     cfg = Config(**raw)
     cfg.path = str(p)
     return cfg
+
+
+def config_dropins(path: Union[str, Path]) -> List[Path]:
+    """``conf.d/*.toml`` next to the config file, in name order. ``port-authority setup`` writes its answers to
+    ``conf.d/50-setup.toml`` so that the commented main file is never rewritten."""
+    d = Path(path).parent / "conf.d"
+    try:
+        return sorted(f for f in d.iterdir() if f.suffix == ".toml" and f.is_file() and not f.name.startswith("."))
+    except OSError:
+        return []
+
+
+def merge_config(base: Dict[str, Any], extra: Dict[str, Any]) -> Dict[str, Any]:
+    """Tables merge key by key; a list of tables (``[[sensors.weblog]]``, ``[[alerts.channels]]``) is added to;
+    any other value replaces the one before it."""
+    out = dict(base)
+    for key, value in extra.items():
+        old = out.get(key)
+        if isinstance(old, dict) and isinstance(value, dict):
+            out[key] = merge_config(old, value)
+        elif (isinstance(old, list) and isinstance(value, list) and value
+              and all(isinstance(v, dict) for v in old + value)):
+            out[key] = old + value
+        else:
+            out[key] = value
+    return out

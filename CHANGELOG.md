@@ -5,6 +5,20 @@ All notable changes to this project are documented here. The format follows
 
 ## [Unreleased]
 
+### Added
+- First-run setup wizard: `sudo port-authority setup` in a terminal, and a Setup card in the dashboard that
+  opens by itself for an admin until alerts are set up. It finds the web servers, control panels (Plesk,
+  cPanel, CloudPanel, ISPConfig, DirectAdmin, HestiaCP, CyberPanel, Virtualmin), databases and mail servers
+  on the host without assuming any one stack, offers their access logs, and asks where alerts should go:
+  email (through the mail server on this host when there is one, or your SMTP server), Slack, Discord, ntfy,
+  Telegram or a webhook. Then it sends a test alert. The installer runs it at the end (`--no-setup` skips it),
+  and `--answers FILE` runs it without questions. docs/setup.md
+- `conf.d/*.toml` next to `config.toml` is read after it, in name order. The wizard writes
+  `conf.d/50-setup.toml`, so the commented main file is never rewritten.
+
+### Security
+- The audit log also redacts passwords, tokens and webhook URLs nested inside a command's arguments.
+
 ### Changed
 - Fewer switches to flip at setup: seven local, detection-only features are now on by default. None of them
   bans, kills or quarantines anything by itself, and none contacts an outside service. Set
