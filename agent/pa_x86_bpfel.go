@@ -44,6 +44,11 @@ type paPrefix struct {
 	S   [64]int8
 }
 
+type paSiteKey struct {
+	Prefixlen uint32
+	Data      [128]int8
+}
+
 // loadPa returns the embedded CollectionSpec for pa.
 func loadPa() (*ebpf.CollectionSpec, error) {
 	reader := bytes.NewReader(_PaBytes)
@@ -97,6 +102,7 @@ type paProgramSpecs struct {
 	PaKpMmap             *ebpf.ProgramSpec `ebpf:"pa_kp_mmap"`
 	PaKpMprotect         *ebpf.ProgramSpec `ebpf:"pa_kp_mprotect"`
 	PaKpPtraceCheck      *ebpf.ProgramSpec `ebpf:"pa_kp_ptrace_check"`
+	PaLsmFileOpen        *ebpf.ProgramSpec `ebpf:"pa_lsm_file_open"`
 	PaLsmMmap            *ebpf.ProgramSpec `ebpf:"pa_lsm_mmap"`
 	PaLsmMprotect        *ebpf.ProgramSpec `ebpf:"pa_lsm_mprotect"`
 	PaLsmPtrace          *ebpf.ProgramSpec `ebpf:"pa_lsm_ptrace"`
@@ -126,6 +132,11 @@ type paMapSpecs struct {
 	ShieldRole    *ebpf.MapSpec `ebpf:"shield_role"`
 	ShieldSpill   *ebpf.MapSpec `ebpf:"shield_spill"`
 	ShieldUids    *ebpf.MapSpec `ebpf:"shield_uids"`
+	SiteMode      *ebpf.MapSpec `ebpf:"site_mode"`
+	SitePairs     *ebpf.MapSpec `ebpf:"site_pairs"`
+	SiteRoots     *ebpf.MapSpec `ebpf:"site_roots"`
+	SiteUids      *ebpf.MapSpec `ebpf:"site_uids"`
+	Sitescratch   *ebpf.MapSpec `ebpf:"sitescratch"`
 	Watched       *ebpf.MapSpec `ebpf:"watched"`
 }
 
@@ -158,6 +169,11 @@ type paMaps struct {
 	ShieldRole    *ebpf.Map `ebpf:"shield_role"`
 	ShieldSpill   *ebpf.Map `ebpf:"shield_spill"`
 	ShieldUids    *ebpf.Map `ebpf:"shield_uids"`
+	SiteMode      *ebpf.Map `ebpf:"site_mode"`
+	SitePairs     *ebpf.Map `ebpf:"site_pairs"`
+	SiteRoots     *ebpf.Map `ebpf:"site_roots"`
+	SiteUids      *ebpf.Map `ebpf:"site_uids"`
+	Sitescratch   *ebpf.Map `ebpf:"sitescratch"`
 	Watched       *ebpf.Map `ebpf:"watched"`
 }
 
@@ -173,6 +189,11 @@ func (m *paMaps) Close() error {
 		m.ShieldRole,
 		m.ShieldSpill,
 		m.ShieldUids,
+		m.SiteMode,
+		m.SitePairs,
+		m.SiteRoots,
+		m.SiteUids,
+		m.Sitescratch,
 		m.Watched,
 	)
 }
@@ -193,6 +214,7 @@ type paPrograms struct {
 	PaKpMmap             *ebpf.Program `ebpf:"pa_kp_mmap"`
 	PaKpMprotect         *ebpf.Program `ebpf:"pa_kp_mprotect"`
 	PaKpPtraceCheck      *ebpf.Program `ebpf:"pa_kp_ptrace_check"`
+	PaLsmFileOpen        *ebpf.Program `ebpf:"pa_lsm_file_open"`
 	PaLsmMmap            *ebpf.Program `ebpf:"pa_lsm_mmap"`
 	PaLsmMprotect        *ebpf.Program `ebpf:"pa_lsm_mprotect"`
 	PaLsmPtrace          *ebpf.Program `ebpf:"pa_lsm_ptrace"`
@@ -222,6 +244,7 @@ func (p *paPrograms) Close() error {
 		p.PaKpMmap,
 		p.PaKpMprotect,
 		p.PaKpPtraceCheck,
+		p.PaLsmFileOpen,
 		p.PaLsmMmap,
 		p.PaLsmMprotect,
 		p.PaLsmPtrace,

@@ -99,6 +99,7 @@ class AdvancedMixin(DaemonBase):
             "ebpf.status": (ROLE_VIEWER, lambda a, i: self.ebpf.status() if self.ebpf else {"enabled": False}),
             "ebpf.relearn": (ROLE_ADMIN, lambda a, i: self._ebpf_required().relearn()),
             "ebpf.check": (ROLE_ADMIN, lambda a, i: self._ebpf_check()),
+            "ebpf.sites": (ROLE_VIEWER, lambda a, i: self._ebpf_sites()),
             "memory.status": (ROLE_VIEWER, lambda a, i: self.memwatch.status() if self.memwatch else {"enabled": False}),
             "memory.scan": (ROLE_ADMIN, lambda a, i: self._memwatch_required().scan()),
             "memory.relearn": (ROLE_ADMIN, lambda a, i: self._memwatch_required().relearn()),
@@ -243,7 +244,8 @@ class AdvancedMixin(DaemonBase):
             elif cfg.ebpf.enabled:
                 from .sensors.ebpf import EbpfSensor
                 self.ebpf = EbpfSensor(lambda: self.cfg.ebpf, lambda: self.cfg.runtime, lambda: self.cfg.memory,
-                                       self._report_ebpf, state_dir=self.cfg.general.state_dir, mode_getter=self.mode)
+                                       self._report_ebpf, state_dir=self.cfg.general.state_dir, mode_getter=self.mode,
+                                       daemon_cfg_getter=lambda: self.cfg)
                 self.ebpf.start()
                 if self.runtime_monitor is not None:
                     self.runtime_monitor.uid_superseded = self.ebpf.skip_kernel_uid_events
@@ -342,6 +344,15 @@ class AdvancedMixin(DaemonBase):
         sensor = self.ebpf or EbpfSensor(lambda: self.cfg.ebpf, lambda: self.cfg.runtime, lambda: self.cfg.memory,
                                          lambda *a: None)
         return sensor.check()
+
+    def _ebpf_sites(self) -> dict:
+        from .sensors.ebpf import EbpfSensor
+        sensor = self.ebpf or EbpfSensor(lambda: self.cfg.ebpf, lambda: self.cfg.runtime, lambda: self.cfg.memory,
+                                         lambda *a: None, daemon_cfg_getter=lambda: self.cfg)
+        out = sensor.sites_report()
+        if self.ebpf is None:
+            out["state"] = "not judged: " + (self.ebpf_idle or "the eBPF agent is disabled ([ebpf] enabled = false)")
+        return out
 
     def _memwatch_required(self):
         if self.memwatch is None:

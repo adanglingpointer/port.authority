@@ -473,6 +473,8 @@ def render_ebpf(e: dict) -> str:
             out.append("  turn off: set [ebpf] block = false, then sudo port-authority reload")
     elif e.get("block_requested"):  # an older daemon
         out.append(f"  blocking: {'ACTIVE' if e.get('blocking') else 'unavailable (BPF LSM inactive or not permitted)'}")
+    if e.get("site_state"):
+        out.append(f"  site boundaries: {e.get('sites', 0)} sites, {e['site_state']} (port-authority ebpf sites)")
     hooks = e.get("hooks") or {}
     if hooks:
         ok = [f"{k} ({v})" for k, v in sorted(hooks.items()) if not v.startswith("unavailable")]
@@ -483,7 +485,23 @@ def render_ebpf(e: dict) -> str:
     return "\n".join(out)
 
 
+def render_sites(r: dict) -> str:
+    out = [f"site boundaries: {r.get('state')}"]
+    rows = [[s["name"], s["user"], str(s["uid"]), ", ".join(s["folders"]), ", ".join(s["found_by"])]
+            for s in r.get("sites") or []]
+    out.append(_table(rows, ["SITE", "USER", "UID", "FOLDERS", "FOUND BY"]) if rows else "no sites found")
+    if r.get("shared"):
+        out.append("shared by every site: " + ", ".join(r["shared"]))
+    if r.get("allow"):
+        out.append("allowed crossings: " + ", ".join(r["allow"]))
+    for line in r.get("skipped") or []:
+        out.append("  not judged: " + line)
+    return "\n".join(out)
+
+
 def cmd_ebpf(args) -> int:
+    if args.action == "sites":
+        return _remote(args, "ebpf.sites", render_sites)
     if args.action == "relearn":
         return _remote(args, "ebpf.relearn", lambda r: "learning again")
     if args.action == "check":
@@ -749,6 +767,7 @@ def register(sub, sp: Callable, lsub=None) -> None:
     sp(es, "status")
     sp(es, "check", help="show which kernel hooks this machine supports (admin)")
     sp(es, "relearn", help="forget learned behaviour and learn again (admin)")
+    sp(es, "sites", help="the sites and folders that site boundaries judge")
     p.set_defaults(func=cmd_ebpf, action="status")
 
     p = sp(sub, "memory", help="in-memory (fileless) attack scanner")

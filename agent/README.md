@@ -11,7 +11,8 @@ daemon runs it as a child process when `[ebpf] enabled = true`; you normally nev
 | a non-root task made root by `commit_creds` | `commit_creds` | kernel exploits call it directly; setuid programs are filtered out |
 | a service opening sensitive files / writing persistence locations | `security_file_open` | path prefixes are configurable (`ebpf.sensitive_paths`) |
 | a service connecting somewhere new | `security_socket_connect` | learned per program |
-| **blocking** (opt-in): deny executable anonymous/memfd memory to services that never needed it, deny memory access to services from non-debuggers | BPF LSM: `file_mprotect`, `mmap_file`, `ptrace_access_check` | needs `lsm=...,bpf` on the kernel command line |
+| a site's process opening another site's files | `security_file_open` | site users and folders come from the daemon (`sites` command); longest-prefix match in an LPM trie |
+| **blocking** (opt-in): deny executable anonymous/memfd memory to services that never needed it, deny memory access to services from non-debuggers, deny a site's processes another site's files | BPF LSM: `file_mprotect`, `mmap_file`, `ptrace_access_check`, `file_open` | needs `lsm=...,bpf` on the kernel command line |
 
 Each detection hook is attached with **fentry** when possible and falls back to a **kprobe** per hook.
 Fork/exec/exit are followed with BTF tracepoints, so watched services' children are watched too,

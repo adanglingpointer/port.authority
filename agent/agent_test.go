@@ -85,3 +85,36 @@ func TestEventsAreJSONLines(t *testing.T) {
 		t.Fatalf("want 2 lines, got %q", buf.String())
 	}
 }
+
+func TestSiteKey(t *testing.T) {
+	k, err := newSiteKey("/var/www/vhosts/a.com/")
+	if err != nil || k.Prefixlen != uint32(len("/var/www/vhosts/a.com/")*8) || string(k.Data[:5]) != "/var/" {
+		t.Fatalf("key %+v err %v", k, err)
+	}
+	for _, bad := range []string{"", "relative/", "/no/slash", "/" + strings.Repeat("x", siteKeyLen) + "/"} {
+		if _, err := newSiteKey(bad); err == nil {
+			t.Fatalf("%q must be refused", bad)
+		}
+	}
+	spec, err := loadPa()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if ks := spec.Maps["site_roots"].KeySize; ks != uint32(4+siteKeyLen) {
+		t.Fatalf("site_roots key size %d, Go key %d: SITE_KEY_LEN and siteKeyLen differ", ks, 4+siteKeyLen)
+	}
+}
+
+func TestDescribeSiteEvent(t *testing.T) {
+	a := &agent{}
+	ev := paEvent{Type: 10, Pid: 1, Target: 3, Flags: 7, Len: 1}
+	copy(ev.Comm[:], []int8{'p', 'h', 'p'})
+	p := "/var/www/vhosts/b.com/httpdocs/wp-config.php"
+	for i := 0; i < len(p); i++ {
+		ev.Path[i] = int8(p[i])
+	}
+	m := a.describe(&ev)
+	if m["type"] != "blocked_site" || m["path"] != p || m["site"] != uint32(3) || m["other_site"] != uint32(7) || m["write"] != true {
+		t.Fatalf("%v", m)
+	}
+}

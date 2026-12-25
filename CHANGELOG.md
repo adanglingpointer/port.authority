@@ -6,6 +6,14 @@ All notable changes to this project are documented here. The format follows
 ## [Unreleased]
 
 ### Added
+- Site boundaries in the eBPF agent: a process running as one site's user (a PHP-FPM pool, a Node.js or Python
+  app) that opens a file in another site's folders is reported at once (`[ebpf] site_score`, 90). With
+  `site_block = true`, kernel blocking active and the BPF LSM loaded, a new `lsm/file_open` program refuses the
+  open. Sites are found by themselves: Plesk, cPanel, DirectAdmin, HestiaCP, Virtualmin, CloudPanel and
+  CyberPanel accounts, PHP-FPM pools, folders in the web roots and systemd app services. Root and the web
+  server's own accounts never count as a site. `port-authority ebpf sites` lists what is judged;
+  `sites`, `site_shared` and `site_allow` adjust it. The kernel checks one hash lookup per file open for
+  processes that belong to no site. docs/reference.md
 - Web application checks in the configuration assessment (`port-authority compliance assess`, and the daily
   run that alerts on new failures): PA-SCA-060 to 068. For PHP: one PHP-FPM user per site (no mod_php, no
   root pools, no pools sharing `www-data`), shell-execution functions disabled, `allow_url_include` off,

@@ -11,6 +11,9 @@
  *     exploits call commit_creds directly and produce no setuid syscall event)
  *   - sensitive files: opens by watched processes of configured path prefixes (+ ~/.ssh)
  *   - connections: connect() by watched processes
+ *   - site boundaries: a process running as a site's user (PHP-FPM pool, Node/Python app) opening a file
+ *     inside another site's folders. Checked for every process whose real uid userspace mapped to a site,
+ *     watched or not, with one hash lookup per open for everyone else
  *
  * Each detection hook exists twice: an fentry version (fast, kernel 5.15+ trampolines) and a kprobe
  * version (works where fentry is unavailable or not permitted). The agent attaches the fentry one
@@ -21,6 +24,7 @@
  *   - deny executable anonymous/memfd memory to processes userspace marked BLOCK_EXECMEM
  *   - deny attach-mode access (injection, memory reads/writes) to processes marked BLOCK_INJECT,
  *     except from configured debuggers run by root
+ *   - deny a site's processes opening files in another site's folders (site_mode = 2)
  *
  * Shields (always loadable; no BPF LSM needed): narrow blocks for specific known vulnerabilities, each
  * with its own mode (off / count / block) and exemptions by user id and cgroup. See the end of this file.
@@ -39,6 +43,7 @@ char LICENSE[] SEC("license") = "GPL";
 #define FMODE_WRITE 0x2
 #define PTRACE_MODE_ATTACH 0x02
 #define EPERM 1
+#define EACCES 13
 #define AF_INET 2
 #define AF_INET6 10
 
@@ -56,6 +61,8 @@ enum event_type {
 	EV_BLOCKED_EXECMEM = 6,
 	EV_BLOCKED_INJECT = 7,
 	EV_SHIELD = 8,       /* flags = shield id, prot = 1 blocked / 0 counted / 2 could not check, target = userns level */
+	EV_SITE = 9,         /* target = own site id, flags = the other site's id, len = 1 opened for writing */
+	EV_BLOCKED_SITE = 10,
 };
 
 #define PATH_LEN 256
@@ -134,6 +141,54 @@ struct {
 	__type(key, __u32);
 	__type(value, struct pathbuf);
 } pathscratch SEC(".maps");
+
+/* ----------------------------------------------------------------- site boundaries (maps)
+ * site_uids: real uid -> site id (1..). site_roots: longest-prefix match of a path's first SITE_KEY_LEN bytes
+ * -> the id of the site that owns it (0 = shared, never reported). site_pairs: (own << 32 | other) the admin
+ * allowed. site_mode[0]: 0 off, 1 report, 2 block (only set while pa_lsm_file_open is attached). */
+#define SITE_KEY_LEN 128
+#define LPM_F_NO_PREALLOC 1
+
+struct site_key {
+	__u32 prefixlen; /* bits */
+	char data[SITE_KEY_LEN];
+};
+
+struct {
+	__uint(type, BPF_MAP_TYPE_HASH);
+	__uint(max_entries, 8192);
+	__type(key, __u32);
+	__type(value, __u32);
+} site_uids SEC(".maps");
+
+struct {
+	__uint(type, BPF_MAP_TYPE_LPM_TRIE);
+	__uint(max_entries, 16384);
+	__uint(map_flags, LPM_F_NO_PREALLOC);
+	__type(key, struct site_key);
+	__type(value, __u32);
+} site_roots SEC(".maps");
+
+struct {
+	__uint(type, BPF_MAP_TYPE_HASH);
+	__uint(max_entries, 4096);
+	__type(key, __u64);
+	__type(value, __u8);
+} site_pairs SEC(".maps");
+
+struct {
+	__uint(type, BPF_MAP_TYPE_ARRAY);
+	__uint(max_entries, 1);
+	__type(key, __u32);
+	__type(value, __u32);
+} site_mode SEC(".maps");
+
+struct {
+	__uint(type, BPF_MAP_TYPE_PERCPU_ARRAY);
+	__uint(max_entries, 1);
+	__type(key, __u32);
+	__type(value, struct site_key);
+} sitescratch SEC(".maps");
 
 static __always_inline __u32 flags_of(__u32 tgid)
 {
@@ -404,6 +459,62 @@ static __always_inline bool interesting(const char *path, bool write)
 	return false;
 }
 
+/* ----------------------------------------------------------------- site boundaries */
+static __always_inline __u32 site_mode_now(void)
+{
+	__u32 zero = 0;
+	__u32 *m = bpf_map_lookup_elem(&site_mode, &zero);
+	return m ? *m : 0;
+}
+
+/* The site of the current task (by real uid), 0 when it belongs to none. */
+static __always_inline __u32 current_site(void)
+{
+	__u32 uid = bpf_get_current_uid_gid() & 0xffffffff;
+	__u32 *id = bpf_map_lookup_elem(&site_uids, &uid);
+	return id ? *id : 0;
+}
+
+/* Does e->path lie in another site's folders (and not in a pair the admin allowed)? Fills the site fields. */
+static __always_inline bool site_cross(struct event *e, __u32 own, bool write)
+{
+	__u32 zero = 0, other;
+	__u64 pair;
+	struct site_key *k = bpf_map_lookup_elem(&sitescratch, &zero);
+	__u32 *hit;
+	if (!k)
+		return false;
+	k->prefixlen = SITE_KEY_LEN * 8;
+	__builtin_memcpy(k->data, e->path, SITE_KEY_LEN);
+	hit = bpf_map_lookup_elem(&site_roots, k);
+	if (!hit)
+		return false;
+	other = *hit;
+	if (other == 0 || other == own)
+		return false;
+	pair = ((__u64)own << 32) | other;
+	if (bpf_map_lookup_elem(&site_pairs, &pair))
+		return false;
+	e->target = own;
+	e->flags = other;
+	e->len = write ? 1 : 0;
+	return true;
+}
+
+/* Detection side (fentry/kprobe): report a crossing; then reset the event for the sensitive-file check. */
+static __always_inline void site_report(struct event *e, __u32 own, struct file *file)
+{
+	bool write = BPF_CORE_READ(file, f_mode) & FMODE_WRITE;
+	if (!own || !site_cross(e, own, write))
+		return;
+	e->type = EV_SITE;
+	emit(e);
+	e->type = EV_FILE;
+	e->target = 0;
+	e->flags = 0;
+	e->len = 0;
+}
+
 static __always_inline int file_event(struct event *e, struct file *file)
 {
 	bool write = BPF_CORE_READ(file, f_mode) & FMODE_WRITE;
@@ -418,12 +529,17 @@ SEC("fentry/security_file_open")
 int BPF_PROG(pa_file_open, struct file *file)
 {
 	struct event *e;
-	if (!(flags_of(current_tgid()) & F_WATCH))
+	bool watch = flags_of(current_tgid()) & F_WATCH;
+	__u32 own = site_mode_now() == 1 ? current_site() : 0; /* mode 2: the LSM program reports and blocks */
+	if (!watch && !own)
 		return 0;
 	e = new_event(EV_FILE);
 	if (!e)
 		return 0;
 	if (bpf_d_path(&file->f_path, e->path, sizeof(e->path)) < 0)
+		return 0;
+	site_report(e, own, file);
+	if (!watch)
 		return 0;
 	return file_event(e, file);
 }
@@ -538,12 +654,17 @@ SEC("kprobe/security_file_open")
 int BPF_KPROBE(pa_kp_file_open, struct file *file)
 {
 	struct event *e;
-	if (!(flags_of(current_tgid()) & F_WATCH))
+	bool watch = flags_of(current_tgid()) & F_WATCH;
+	__u32 own = site_mode_now() == 1 ? current_site() : 0;
+	if (!watch && !own)
 		return 0;
 	e = new_event(EV_FILE);
 	if (!e)
 		return 0;
 	if (walk_path(file, e->path) < 0)
+		return 0;
+	site_report(e, own, file);
+	if (!watch)
 		return 0;
 	return file_event(e, file);
 }
@@ -617,6 +738,34 @@ int BPF_PROG(pa_lsm_mprotect, struct vm_area_struct *vma, unsigned long reqprot,
 		return ret;
 	return deny_execmem(BPF_CORE_READ(vma, vm_file), BPF_CORE_READ(vma, vm_start), BPF_CORE_READ(vma, vm_end),
 			    prot);
+}
+
+/* Refuse a site's process opening another site's files. The dentry walk gives the path from the real root, so
+ * a chrooted or jailed process (CageFS) is judged by where the file really is. */
+SEC("lsm/file_open")
+int BPF_PROG(pa_lsm_file_open, struct file *file, int ret)
+{
+	struct event *e;
+	__u32 own;
+	bool write;
+	if (ret)
+		return ret;
+	if (site_mode_now() != 2)
+		return 0;
+	own = current_site();
+	if (!own)
+		return 0;
+	e = new_event(EV_BLOCKED_SITE);
+	if (!e)
+		return 0;
+	if (walk_path(file, e->path) < 0)
+		return 0;
+	write = BPF_CORE_READ(file, f_mode) & FMODE_WRITE;
+	if (!site_cross(e, own, write))
+		return 0;
+	e->prot = 1;
+	emit(e);
+	return -EACCES;
 }
 
 SEC("lsm/mmap_file")

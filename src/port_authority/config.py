@@ -1035,6 +1035,14 @@ class EbpfConfig:
     file_score: int = 85           # a service opened a sensitive file it never opened while learning
     persistence_score: int = 90    # ...and opened it for writing (cron, systemd, ssh keys, preload)
     connect_score: int = 70        # a service connected somewhere it never did while learning
+    # Site boundaries: a process of one site's user opening files in another site's folders (sites.py).
+    site_boundaries: bool = True   # report crossings (sites are found by themselves; see port-authority ebpf sites)
+    site_block: bool = False       # also refuse them in the kernel (needs block = true/"auto" active and the BPF LSM)
+    site_score: int = 90
+    sites: List[str] = field(default_factory=list)        # more sites: "user:/path/"
+    site_shared: List[str] = field(default_factory=list)  # folders every site may use, even inside a site
+    site_allow: List[str] = field(default_factory=list)   # "site>other" pairs (site names or users) that may cross
+    site_refresh: Any = "5m"       # how often the sites are looked up again
 
     def __post_init__(self) -> None:
         if self.block not in (True, False, "auto"):
@@ -1048,8 +1056,22 @@ class EbpfConfig:
         if len(self.sensitive_paths) > 32 or any(len(p) > 64 or not p.startswith("/") for p in self.sensitive_paths):
             raise ConfigError("ebpf.sensitive_paths: at most 32 absolute path prefixes of up to 64 characters")
         for name in ("shellcode_score", "execmem_score", "memfd_score", "inject_score", "creds_score", "file_score",
-                     "persistence_score", "connect_score"):
+                     "persistence_score", "connect_score", "site_score"):
             _range(f"ebpf.{name}", getattr(self, name), 0, 100)
+        self.site_refresh = parse_duration(self.site_refresh)
+        if not 10 <= self.site_refresh <= 86400:
+            raise ConfigError("ebpf.site_refresh must be 10s-24h")
+        for item in self.sites:
+            user, sep, path = str(item).partition(":")
+            if not sep or not user.strip() or not path.strip().startswith("/"):
+                raise ConfigError(f"ebpf.sites entries are \"user:/absolute/path/\", got {item!r:.60}")
+        for path in self.site_shared:
+            if not str(path).startswith("/") or len(str(path)) > 127:
+                raise ConfigError(f"ebpf.site_shared: absolute paths of up to 127 characters, got {path!r:.60}")
+        for pair in self.site_allow:
+            a, sep, b = str(pair).partition(">")
+            if not sep or not a.strip() or not b.strip():
+                raise ConfigError(f"ebpf.site_allow entries are \"site>other-site\", got {pair!r:.60}")
 
 
 @dataclass
