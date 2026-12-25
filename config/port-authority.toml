@@ -480,7 +480,11 @@ binary = ""                 # default: /usr/lib/port-authority/pa-ebpf
 # Kernel-level blocking (needs the BPF LSM: add "bpf" to lsm= on the kernel command line). Denies
 # executable anonymous memory to services that never needed it while learning (never JIT runtimes),
 # and memory access to services from anything except root-run debuggers.
-block = false
+#   "auto"  on by itself where the BPF LSM is loaded, once learn_period is over, in selective and enforce
+#           mode (monitor mode only reports)
+#   true    always where the BPF LSM is loaded;  false  never
+# To turn it off: block = false, then `sudo port-authority reload` (blocks are lifted within sync_interval).
+block = "auto"
 learn_period = "1h"
 sync_interval = "10s"
 sensitive_paths = ["/etc/shadow", "/etc/gshadow", "/etc/sudoers", "/etc/ssh/ssh_host_", "/root/", "/etc/ld.so.preload",

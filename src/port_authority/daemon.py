@@ -765,9 +765,19 @@ class Daemon(AdvancedMixin, ProtectMixin):
             self._apply_queue_remap(new)
             restart_sections = ("sensors", "outbound", "metrics", "dashboard", "fleet", "export", "fastpath",
                                 "runtime", "memory", "ebpf", "tarpit", "dns", "hub_client", "kubernetes", "cve")
-            def plain(value):
-                return [asdict(v) for v in value] if isinstance(value, list) else asdict(value)
-            changed = [s for s in restart_sections if plain(getattr(new, s)) != plain(getattr(self.cfg, s))]
+            # read live by the running sensor, so a reload is enough: [ebpf] block = false lifts blocks in seconds
+            live = {"ebpf": ("block",)}
+
+            def plain(section, value):
+                if isinstance(value, list):
+                    return [asdict(v) for v in value]
+                d = asdict(value)
+                for key in live.get(section, ()):
+                    d.pop(key, None)
+                return d
+            changed = [s for s in restart_sections if plain(s, getattr(new, s)) != plain(s, getattr(self.cfg, s))]
+            if self.cfg.ebpf.block is False and new.ebpf.block is not False:
+                changed.append("ebpf.block (the agent loads its blocking programs at start)")
             if (new.firewall.queue_num, new.firewall.enabled) != (self.cfg.firewall.queue_num, self.cfg.firewall.enabled):
                 changed.append("firewall.queue_num/enabled")
             self.cfg = new

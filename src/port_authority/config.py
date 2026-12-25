@@ -991,7 +991,9 @@ class EbpfConfig:
     """The pa-ebpf agent: real-time in-memory attack detection and optional kernel-level blocking."""
     enabled: bool = True
     binary: str = ""               # default: search /usr/lib/port-authority, /usr/libexec/port-authority, PATH
-    block: bool = False            # needs the BPF LSM (boot with lsm=...,bpf); see README
+    # Kernel-level blocking. "auto": on by itself where the BPF LSM is loaded, once learn_period is over, in
+    # selective and enforce mode. true: always where the BPF LSM is loaded. false: never.
+    block: Any = "auto"
     learn_period: Any = "1h"
     sync_interval: Any = "10s"     # how often watched processes are refreshed
     sensitive_paths: List[str] = field(default_factory=lambda: [
@@ -1009,6 +1011,8 @@ class EbpfConfig:
     connect_score: int = 70        # a service connected somewhere it never did while learning
 
     def __post_init__(self) -> None:
+        if self.block not in (True, False, "auto"):
+            raise ConfigError(f"ebpf.block must be true, false or \"auto\", got {self.block!r:.40}")
         self.learn_period = parse_duration(self.learn_period)
         self.sync_interval = parse_duration(self.sync_interval)
         if not 1 <= self.sync_interval <= 600:

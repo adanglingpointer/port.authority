@@ -16,5 +16,5 @@ spec:
       - 0.0.0.0/0:443       # HTTPS APIs (payment provider)
     action: block           # alert | block (block only in enforce mode)
   memory:
-    blockExecmem: true      # needs pa-ebpf with BPF-LSM blocking ([ebpf] block = true)
+    blockExecmem: true      # needs pa-ebpf with BPF-LSM blocking ([ebpf] block = "auto" or true)
     blockInject: true

@@ -229,8 +229,13 @@ class AdvancedMixin(DaemonBase):
                 self.runtime_monitor.start()
                 if self.runtime_monitor.error:
                     self.warnings.append(f"runtime monitor: {self.runtime_monitor.error}")
-            from .sensors.ebpf import find_binary
-            if cfg.ebpf.enabled and find_binary(cfg.ebpf.binary) is None:
+            from .sensors.ebpf import find_binary, kernel_too_old
+            too_old = kernel_too_old(os.uname().release) if cfg.ebpf.enabled else None
+            if too_old:
+                # On by default; an old kernel goes without it instead of retrying an agent that cannot load.
+                self.ebpf_idle = too_old
+                log.info("ebpf: %s; the other sensors are not affected", too_old)
+            elif cfg.ebpf.enabled and find_binary(cfg.ebpf.binary) is None:
                 # On by default; a host without the agent (a pip or source install) just goes without it.
                 self.ebpf_idle = ("pa-ebpf agent not installed (release packages include it; or "
                                   "scripts/install.sh --with-ebpf)")
@@ -238,7 +243,7 @@ class AdvancedMixin(DaemonBase):
             elif cfg.ebpf.enabled:
                 from .sensors.ebpf import EbpfSensor
                 self.ebpf = EbpfSensor(lambda: self.cfg.ebpf, lambda: self.cfg.runtime, lambda: self.cfg.memory,
-                                       self._report_ebpf, state_dir=self.cfg.general.state_dir)
+                                       self._report_ebpf, state_dir=self.cfg.general.state_dir, mode_getter=self.mode)
                 self.ebpf.start()
                 if self.runtime_monitor is not None:
                     self.runtime_monitor.uid_superseded = self.ebpf.skip_kernel_uid_events

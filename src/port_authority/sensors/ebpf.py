@@ -20,10 +20,15 @@ opened while learning                         when opened for writing
 a service connects somewhere new             ``connect_score`` (70)
 ===========================================  ====================================================
 
-With ``ebpf.block = true`` and the BPF LSM active, the kernel *denies* executable anonymous/memfd
+With kernel blocking on and the BPF LSM active, the kernel *denies* executable anonymous/memfd
 memory to services that never needed it while learning (never JIT runtimes), and attach-mode memory
 access to services from anything but root-run debuggers. Blocking is attached to the agent process:
 if the daemon or agent stops, the kernel removes it.
+
+``ebpf.block = "auto"`` (the default) turns this on by itself where the BPF LSM is loaded, once
+``learn_period`` is over, while the daemon is in selective or enforce mode; in monitor mode it only reports.
+``true`` blocks wherever the BPF LSM is loaded (memory access at once, executable memory after learning);
+``false`` never blocks. Switching to ``false`` and reloading lifts every block within ``sync_interval``.
 
 Every finding goes through ``pipeline.report`` (sensor ``ebpf``), so correlation links it to the
 exploit that caused it, and playbooks can suspend or kill the process.
@@ -41,7 +46,7 @@ import stat
 import subprocess
 import threading
 import time
-from typing import Callable, Dict, List, Optional, Set
+from typing import Callable, Dict, List, Optional, Set, Tuple
 
 from ..config import EbpfConfig, MemoryConfig, RuntimeConfig
 from .runtime import ProcInfo, read_proc
@@ -103,13 +108,24 @@ def _not_permitted(error: Optional[str]) -> bool:
     return "operation not permitted" in e or "permission denied" in e
 
 
+def kernel_too_old(release: str) -> Optional[str]:
+    """Why the agent cannot run on this kernel at all, or None. Its event map is a BPF ring buffer, which
+    arrived in Linux 5.8 (the BPF LSM, for blocking, in 5.7)."""
+    m = re.match(r"(\d+)\.(\d+)", release or "")
+    if m and (int(m.group(1)), int(m.group(2))) < (5, 8):
+        return f"the eBPF agent needs Linux 5.8 or newer (kernel {release})"
+    return None
+
+
 class EbpfSensor:
     def __init__(self, cfg_getter: Callable[[], EbpfConfig], runtime_cfg_getter: Callable[[], RuntimeConfig],
                  memory_cfg_getter: Callable[[], MemoryConfig], report: Callable[[ProcInfo, int, str], None],
                  state_dir: Optional[str] = None, popen: Callable = subprocess.Popen,
                  clock: Callable[[], float] = time.time, proc_root: str = "/proc",
-                 shields_only: bool = False) -> None:
+                 shields_only: bool = False, mode_getter: Callable[[], str] = lambda: "enforce") -> None:
         self._cfg = cfg_getter
+        self._mode = mode_getter  # the daemon mode: block = "auto" only blocks in selective/enforce
+        self.kernel_release = os.uname().release
         self.shields_only = shields_only  # run the agent for the CVE shields only (no detection hooks)
         self.on_shield: Optional[Callable[[dict], None]] = None
         self.on_ready: List[Callable[[], None]] = []
@@ -194,10 +210,33 @@ class EbpfSensor:
         jit = self._mcfg().jit_processes
         return self._match(self.program(info), jit) or self._match(info.comm, jit)
 
+    def block_state(self) -> Tuple[bool, str]:
+        """(blocking now, why). Blocking needs the agent's BPF LSM programs loaded (``ready.blocking``)."""
+        cfg = self.cfg
+        if cfg.block is False:
+            return False, "off ([ebpf] block = false)"
+        too_old = kernel_too_old(self.kernel_release)
+        if too_old:
+            return False, too_old
+        if self.ready is None and self.error:
+            return False, f"agent not running: {self.error}"
+        if not (self.ready and self.ready.get("blocking")):
+            if self.ready is not None and not self.ready.get("bpf_lsm", True):
+                return False, "BPF LSM not loaded (add bpf to lsm= on the kernel command line)"
+            return False, "unavailable (BPF LSM inactive or not permitted)"
+        if cfg.block is True:
+            return True, "on ([ebpf] block = true)"
+        if self.learning:
+            return False, "waiting for learning to finish (block = \"auto\")"
+        mode = self._mode()
+        if mode not in ("selective", "enforce"):
+            return False, f"{mode} mode: reporting only (block = \"auto\" blocks in selective and enforce mode)"
+        return True, "on (block = \"auto\": BPF LSM loaded, learning done)"
+
     def desired(self) -> Dict[int, int]:
         """pid -> flags for every process that should be watched/protected/blocked right now."""
         import pwd
-        rcfg, cfg = self._rcfg(), self.cfg
+        rcfg = self._rcfg()
         uids = set()
         for name in rcfg.service_users:
             try:
@@ -209,7 +248,7 @@ class EbpfSensor:
             pids = [int(p) for p in os.listdir(self.proc_root) if p.isdigit()]
         except OSError:
             return out
-        blocking = bool(cfg.block and self.ready and self.ready.get("blocking"))
+        blocking = self.block_state()[0]
         for pid in pids:
             if pid == os.getpid() or (self.proc is not None and pid == self.proc.pid):
                 continue
@@ -280,6 +319,11 @@ class EbpfSensor:
         self.ready = msg
         self.error = None
         self.watched = {}
+        if self.learn_until is None and not self.shields_only:
+            # learning starts when the agent first runs, not at the first event (a quiet host would never finish)
+            self.learn_until = self.clock() + self.cfg.learn_period
+            self._dirty = True
+            self.save()
         if not self.shields_only:
             self.send({"op": "prefixes", "list": list(self.cfg.sensitive_paths)})
             self.send({"op": "debuggers", "list": [d[:15] for d in self._rcfg().debuggers if "*" not in d]})
@@ -291,8 +335,10 @@ class EbpfSensor:
                    and not k.startswith("pa_lsm")]
         if missing:
             log.warning("pa-ebpf: hooks unavailable on this kernel: %s", ", ".join(missing))
-        if self.cfg.block and not msg.get("blocking") and not self.shields_only:
+        if self.cfg.block is True and not msg.get("blocking") and not self.shields_only:
             log.warning("pa-ebpf: blocking requested but not available (BPF LSM inactive or not permitted)")
+        elif self.cfg.block == "auto" and msg.get("blocking") and not self.shields_only:
+            log.info("pa-ebpf: BPF LSM loaded; kernel blocking turns on after learning, in selective/enforce mode")
         log.info("pa-ebpf agent %s running (%s)", msg.get("version"),
                  ", ".join(f"{k}={v}" for k, v in sorted(hooks.items()) if not v.startswith("unav")))
         return True
@@ -460,9 +506,11 @@ class EbpfSensor:
 
     def status(self) -> dict:
         hooks = (self.ready or {}).get("hooks", {})
+        blocking, why = self.block_state()
         return {"enabled": self.cfg.enabled, "running": self.proc is not None and self.proc.poll() is None,
-                "error": self.error, "blocking": bool((self.ready or {}).get("blocking")),
-                "block_requested": self.cfg.block, "learning": self.learning,
+                "error": self.error, "blocking": blocking, "blocking_possible": bool((self.ready or {}).get("blocking")),
+                "block_setting": self.cfg.block, "block_state": why,
+                "block_requested": self.cfg.block is not False, "learning": self.learning,
                 "learning_until": self.learn_until if self.learning else None,
                 "hooks": hooks, "watched": sum(1 for f in self.watched.values() if f & F_WATCH),
                 "protected": len(self.watched),
@@ -473,4 +521,4 @@ class EbpfSensor:
         return bool(self.ready) and not str((self.ready or {}).get("hooks", {}).get("creds", "u")).startswith("unav")
 
 
-__all__ = ["EbpfSensor", "find_binary", "F_WATCH", "F_PROTECT", "F_BLOCK_EXECMEM", "F_BLOCK_INJECT"]
+__all__ = ["EbpfSensor", "find_binary", "kernel_too_old", "F_WATCH", "F_PROTECT", "F_BLOCK_EXECMEM", "F_BLOCK_INJECT"]
