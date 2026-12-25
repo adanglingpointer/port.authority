@@ -18,6 +18,15 @@ All notable changes to this project are documented here. The format follows
   never a reused PID. The systemd unit gains `CAP_KILL` for this. `scripts/distro-check/run.sh` now checks
   blocking too: on Debian 12, Ubuntu 22.04 and 24.04, Rocky Linux 9 and AlmaLinux 9, attacks still running
   when caught were killed, the services that started them kept running, and normal activity was untouched.
+- First-run setup wizard: `sudo port-authority setup` in a terminal, and a Setup card in the dashboard that
+  opens by itself for an admin until alerts are set up. It finds the web servers, control panels (Plesk,
+  cPanel, CloudPanel, ISPConfig, DirectAdmin, HestiaCP, CyberPanel, Virtualmin), databases and mail servers
+  on the host without assuming any one stack, offers their access logs, and asks where alerts should go:
+  email (through the mail server on this host when there is one, or your SMTP server), Slack, Discord, ntfy,
+  Telegram or a webhook. Then it sends a test alert. The installer runs it at the end (`--no-setup` skips it),
+  and `--answers FILE` runs it without questions. docs/setup.md
+- `conf.d/*.toml` next to `config.toml` is read after it, in name order. The wizard writes
+  `conf.d/50-setup.toml`, so the commented main file is never rewritten.
 
 - Port sweeps behind a cloud firewall. When a provider firewall lets only the open ports through, a scan
   shows up as one source sweeping those same few ports again and again, and it never reached
@@ -29,12 +38,27 @@ All notable changes to this project are documented here. The format follows
   below this.
 
 ### Changed
+- Fewer switches to flip at setup: seven local, detection-only features are now on by default. None of them
+  bans, kills or quarantines anything by itself, and none contacts an outside service. Set
+  `enabled = false` in a section to turn one off again.
+  - `[sensors.authlog]` SSH brute-force detection. On a host with no auth log (no journald, no
+    `/var/log/auth.log` or `/var/log/secure`) it stays idle with an info line instead of a warning.
+  - `[scenarios]` application packs (`packs = ["auto"]`: only the applications found on the host).
+  - `[deception]` decoy URLs. Decoy files and canary credentials are still created by hand.
+  - `[fim]` file integrity monitoring, and `[malware]` web-shell scanning (quarantine stays off).
+  - `[memory]` memory-map scanner. Without the host-defense drop-in it reads only what it may and says so
+    in `port-authority memory`.
+  - `[ebpf]` the pa-ebpf agent. Where the agent is not installed (pip or source installs without
+    `--with-ebpf`) it stays idle with an info line instead of retrying and logging an error.
 - Runtime exploit detection (`[runtime]`) is now on by default. (At first it was alert-only; see Added for
   blocking.) It needs root in the host's PID and network namespaces; the Docker
   compose file now sets `pid: host`, and without them the monitor logs a warning explaining what is
   missing and stays off. Checked on Debian 12, Ubuntu 22.04 and 24.04, Rocky Linux 9 and AlmaLinux 9
   with `scripts/distro-check/run.sh`: no alerts for normal activity, and all five attack-like tests
   caught.
+
+### Security
+- The audit log also redacts passwords, tokens and webhook URLs nested inside a command's arguments.
 
 ### Fixed
 - Runtime monitor: a shell or `curl`/`wget` run as a service user (www-data, nobody...) from cron, `su`,

@@ -119,7 +119,7 @@ ban_duration = "24h"
 # SSH (and optionally Postfix/Dovecot) brute-force detection from the auth log (fail2ban-style).
 # "auto" prefers journald, whose trusted fields cannot be forged by local users with `logger`.
 [sensors.authlog]
-enabled = false
+enabled = true                 # on by default; idle when the host has no auth log
 source = "auto"             # auto | journald | file
 paths = []                  # file mode; default /var/log/auth.log or /var/log/secure
 services = ["sshd"]         # sshd | postfix | dovecot
@@ -475,7 +475,7 @@ allowed_memfd = ["runc_cloned*", "crun*", "youki*", "doublemapper*", "containerd
 # systemd drop-in (installer --with-ebpf). Release packages include the agent.
 #   port-authority ebpf [check|relearn]
 [ebpf]
-enabled = false
+enabled = true                 # on by default; idle when the pa-ebpf agent is not installed
 binary = ""                 # default: /usr/lib/port-authority/pa-ebpf
 # Kernel-level blocking (needs the BPF LSM: add "bpf" to lsm= on the kernel command line). Denies
 # executable anonymous memory to services that never needed it while learning (never JIT runtimes),
@@ -502,7 +502,7 @@ connect_score = 70
 # the program never had while learning. Needs the host-defense drop-in for other users' processes.
 #   port-authority memory [scan|relearn]
 [memory]
-enabled = false
+enabled = true                 # on by default; install the host-defense drop-in to read other users' processes
 interval = "30s"
 learn_period = "1h"         # unusual-but-legitimate memory layouts are learned per program
 max_processes = 500
@@ -521,7 +521,7 @@ check_listening = true
 #   port-authority deception generate          create canary credentials
 #   port-authority deception plant /root/.db-backup.cnf   write a decoy file and watch it
 [deception]
-enabled = false
+enabled = true                 # on by default: decoy URLs only; decoy files and canaries are planted by hand
 decoy_paths = ["/.env.backup", "/db_backup_2019.sql", "/admin-portal-old/", "/phpmyadmin-old/"]
 score = 95                  # decoy URL requested, decoy file opened
 credential_score = 98       # canary username/password/API key used anywhere
@@ -700,7 +700,7 @@ max_endpoints = 5000
 
 # File integrity monitoring. docs/fim-malware.md
 [fim]
-enabled = false
+enabled = true                 # on by default (detection only)
 paths = ["/etc", "/bin", "/sbin", "/usr/bin", "/usr/sbin", "/usr/local/bin", "/usr/local/sbin", "/boot",
          "/root/.ssh", "/var/spool/cron", "/usr/lib/systemd/system"]
 exclude = ["/etc/mtab", "/etc/adjtime", "/etc/ld.so.cache", "/etc/resolv.conf", "*.swp", "*~", "*.dpkg-*", "*.rpmnew",
@@ -719,7 +719,7 @@ rehash_interval = "24h"
 # Web-shell and malware scanning. VirusTotal key (hash lookups only, files are never uploaded):
 #   sudo port-authority secret set integrations virustotal_api_key
 [malware]
-enabled = false
+enabled = true                 # on by default (scanning only; quarantine stays off)
 web_roots = ["/var/www", "/srv/www", "/usr/share/nginx/html"]
 scan_paths = ["/tmp", "/var/tmp", "/dev/shm"]
 exclude = ["*/node_modules/*", "*/.git/*", "*/vendor/*/tests/*"]
@@ -738,7 +738,7 @@ quarantine_score = 90
 # Application scenario packs: WordPress, Nextcloud, mail, databases, FTP, VPN, Jenkins, Grafana,
 # Gitea, phpMyAdmin, web scans. docs/scenarios.md
 [scenarios]
-enabled = false
+enabled = true                 # on by default; "auto" picks the packs for the installed applications
 packs = ["auto"]               # "auto" = the installed applications; or name them
 custom = []                    # your own scenario files (.json/.toml)
 log_overrides = {}             # e.g. { wordpress = ["/var/log/nginx/blog.access.log"] }

@@ -341,7 +341,7 @@ AUTHLOG_SERVICES = ("sshd", "postfix", "dovecot")
 
 @dataclass
 class AuthlogConfig:
-    enabled: bool = False
+    enabled: bool = True
     source: str = "auto"  # auto | journald | file
     paths: List[str] = field(default_factory=list)
     services: List[str] = field(default_factory=lambda: ["sshd"])
@@ -959,7 +959,7 @@ class RuntimeConfig:
 @dataclass
 class MemoryConfig:
     """Periodic memory-map scans of service processes (in-memory / fileless attacks)."""
-    enabled: bool = False
+    enabled: bool = True
     interval: Any = "30s"
     learn_period: Any = "1h"       # unusual-but-legitimate memory is learned per program during this time
     max_processes: int = 500
@@ -989,7 +989,7 @@ class MemoryConfig:
 @dataclass
 class EbpfConfig:
     """The pa-ebpf agent: real-time in-memory attack detection and optional kernel-level blocking."""
-    enabled: bool = False
+    enabled: bool = True
     binary: str = ""               # default: search /usr/lib/port-authority, /usr/libexec/port-authority, PATH
     block: bool = False            # needs the BPF LSM (boot with lsm=...,bpf); see README
     learn_period: Any = "1h"
@@ -1063,7 +1063,7 @@ class ProxyConfig:
 
 @dataclass
 class DeceptionConfig:
-    enabled: bool = False
+    enabled: bool = True
     decoy_paths: List[str] = field(default_factory=lambda: ["/.env.backup", "/db_backup_2019.sql",
                                                              "/admin-portal-old/", "/phpmyadmin-old/"])
     decoy_files: List[str] = field(default_factory=list)
@@ -1409,7 +1409,7 @@ class CrsConfig:
 @dataclass
 class FimConfig:
     """File integrity monitoring (see docs/fim-malware.md)."""
-    enabled: bool = False
+    enabled: bool = True
     paths: List[str] = field(default_factory=lambda: [
         "/etc", "/bin", "/sbin", "/usr/bin", "/usr/sbin", "/usr/local/bin", "/usr/local/sbin", "/boot",
         "/root/.ssh", "/var/spool/cron", "/usr/lib/systemd/system"])
@@ -1451,7 +1451,7 @@ class FimConfig:
 @dataclass
 class MalwareConfig:
     """Web-shell/malware scanning: built-in heuristics, YARA, ClamAV, VirusTotal hash lookups."""
-    enabled: bool = False
+    enabled: bool = True
     web_roots: List[str] = field(default_factory=lambda: ["/var/www", "/srv/www", "/usr/share/nginx/html"])
     scan_paths: List[str] = field(default_factory=lambda: ["/tmp", "/var/tmp", "/dev/shm"])  # noqa: S108
     exclude: List[str] = field(default_factory=lambda: ["*/node_modules/*", "*/.git/*", "*/vendor/*/tests/*"])
@@ -1517,7 +1517,7 @@ class ApiConfig:
 @dataclass
 class ScenariosConfig:
     """Application-aware log scenarios (WordPress, mail, databases, VPN ... see docs/scenarios.md)."""
-    enabled: bool = False
+    enabled: bool = True
     packs: List[str] = field(default_factory=lambda: ["auto"])  # "auto" = detect installed applications
     custom: List[str] = field(default_factory=list)             # extra scenario files (.json/.toml)
     log_overrides: Dict[str, List[str]] = field(default_factory=dict)  # pack -> log paths
@@ -1988,19 +1988,60 @@ def load_config(path: Optional[Union[str, Path]] = None) -> Config:
     """Load and validate configuration. A missing *default* config yields built-in defaults."""
     explicit = path is not None
     p = Path(path) if path else DEFAULT_CONFIG_PATH
+    raw: Dict[str, Any] = {}
     if not p.exists():
         if explicit:
             raise ConfigError(f"config file not found: {p}")
-        return Config()
-    try:
-        with open(p, "rb") as fh:
-            raw = tomllib.load(fh)
-    except tomllib.TOMLDecodeError as exc:
-        raise ConfigError(f"{p}: {exc}") from None
+        if not config_dropins(p):
+            return Config()
+    else:
+        try:
+            with open(p, "rb") as fh:
+                raw = tomllib.load(fh)
+        except tomllib.TOMLDecodeError as exc:
+            raise ConfigError(f"{p}: {exc}") from None
     top_known = {f.name for f in fields(Config)} - {"path"}
+    for extra in config_dropins(p):
+        try:
+            with open(extra, "rb") as fh:
+                more = tomllib.load(fh)
+        except tomllib.TOMLDecodeError as exc:
+            raise ConfigError(f"{extra}: {exc}") from None
+        except OSError as exc:
+            raise ConfigError(f"{extra}: {exc.strerror or exc}") from None
+        unknown = sorted(set(more) - top_known)
+        if unknown:
+            raise ConfigError(f"{extra}: unknown section(s): {', '.join(unknown)}")
+        raw = merge_config(raw, more)
     unknown = sorted(set(raw) - top_known)
     if unknown:
         raise ConfigError(f"{p}: unknown section(s): {', '.join(unknown)}")
     cfg = Config(**raw)
     cfg.path = str(p)
     return cfg
+
+
+def config_dropins(path: Union[str, Path]) -> List[Path]:
+    """``conf.d/*.toml`` next to the config file, in name order. ``port-authority setup`` writes its answers to
+    ``conf.d/50-setup.toml`` so that the commented main file is never rewritten."""
+    d = Path(path).parent / "conf.d"
+    try:
+        return sorted(f for f in d.iterdir() if f.suffix == ".toml" and f.is_file() and not f.name.startswith("."))
+    except OSError:
+        return []
+
+
+def merge_config(base: Dict[str, Any], extra: Dict[str, Any]) -> Dict[str, Any]:
+    """Tables merge key by key; a list of tables (``[[sensors.weblog]]``, ``[[alerts.channels]]``) is added to;
+    any other value replaces the one before it."""
+    out = dict(base)
+    for key, value in extra.items():
+        old = out.get(key)
+        if isinstance(old, dict) and isinstance(value, dict):
+            out[key] = merge_config(old, value)
+        elif (isinstance(old, list) and isinstance(value, list) and value
+              and all(isinstance(v, dict) for v in old + value)):
+            out[key] = old + value
+        else:
+            out[key] = value
+    return out

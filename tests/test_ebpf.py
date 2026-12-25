@@ -182,3 +182,10 @@ def test_agent_not_permitted_gives_up_quietly(tmp_path, caplog):
     s._run()  # returns instead of looping
     assert "not permitted here" in s.error
     assert not [r for r in caplog.records if r.levelname == "ERROR"]
+
+
+def test_ebpf_on_by_default_reports_a_missing_agent_as_idle():
+    from port_authority.cli_advanced import render_ebpf
+    assert EbpfConfig().enabled
+    out = render_ebpf({"enabled": False, "idle": "pa-ebpf agent not installed"})
+    assert "on but not running" in out and "not installed" in out

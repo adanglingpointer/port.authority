@@ -11,6 +11,7 @@
 <header class="bar">
   <div class="brand"><span class="dot"></span><span>port<span class="muted">.</span>authority</span></div>
   <div class="bar-right">
+    <button id="setup-open" class="link admin-only" type="button">Setup</button>
     <button id="mode" class="pill" type="button" title="Mode">…</button>
     <span id="who" class="muted"></span>
     <a href="/logout" class="link">Log out</a>
@@ -19,6 +20,49 @@
 
 <main id="app" hidden>
   <section id="warnings" class="warnings" hidden></section>
+
+  <section id="setup" class="card setup admin-only" hidden>
+    <div class="card-h"><h2>Setup</h2><button id="setup-close" class="link" type="button">Not now</button></div>
+    <p class="muted">What runs on this server was looked up already. Say where alerts should go and you are done.</p>
+    <ul id="setup-found" class="setup-found"></ul>
+    <form id="setup-form" autocomplete="off">
+      <fieldset id="setup-logs-box" hidden><legend>Web access logs to read</legend><div id="setup-logs"></div></fieldset>
+      <fieldset><legend>Email</legend>
+        <label>Your address <input name="email" type="email" placeholder="you@example.com"></label>
+        <div id="setup-via">
+          <label><input type="radio" name="email_via" value="local" id="setup-via-local"> through the mail server on this host <span id="setup-mta" class="muted"></span></label>
+          <label><input type="radio" name="email_via" value="smtp" checked> through an outgoing mail server</label>
+        </div>
+        <div id="setup-smtp" class="setup-grid">
+          <label>SMTP server <input name="smtp_host" placeholder="smtp.example.com"></label>
+          <label>Port <input name="smtp_port" value="587" inputmode="numeric"></label>
+          <label>User name <input name="smtp_user"></label>
+          <label>Password <input name="smtp_password" type="password"></label>
+          <label>Send as <input name="mail_from" placeholder="alerts@example.com"></label>
+        </div>
+      </fieldset>
+      <fieldset><legend>Also send alerts to</legend>
+        <label><input type="checkbox" data-channel="slack"> Slack</label>
+        <div class="setup-grid" data-for="slack" hidden><label>Webhook URL <input name="slack_url" type="password" placeholder="https://hooks.slack.com/services/..."></label></div>
+        <label><input type="checkbox" data-channel="discord"> Discord</label>
+        <div class="setup-grid" data-for="discord" hidden><label>Webhook URL <input name="discord_url" type="password" placeholder="https://discord.com/api/webhooks/..."></label></div>
+        <label><input type="checkbox" data-channel="ntfy"> ntfy</label>
+        <div class="setup-grid" data-for="ntfy" hidden>
+          <label>Topic <input name="ntfy_topic"></label>
+          <label>Server <input name="ntfy_url" value="https://ntfy.sh"></label>
+          <label>Access token (own server) <input name="ntfy_token" type="password"></label>
+        </div>
+        <label><input type="checkbox" data-channel="telegram"> Telegram</label>
+        <div class="setup-grid" data-for="telegram" hidden>
+          <label>Bot token <input name="telegram_token" type="password" placeholder="123456:ABC..."></label>
+          <label>Chat id <input name="telegram_chat" placeholder="123456789"></label>
+        </div>
+        <label><input type="checkbox" data-channel="webhook"> Other webhook</label>
+        <div class="setup-grid" data-for="webhook" hidden><label>URL <input name="webhook_url" type="password" placeholder="https://..."></label></div>
+      </fieldset>
+      <p><button type="submit">Save and send a test alert</button> <span id="setup-result" class="muted"></span></p>
+    </form>
+  </section>
 
   <section class="kpis">
     <div class="kpi"><div class="kpi-v" id="k-events">–</div><div class="kpi-l">events · 24h</div></div>

@@ -510,3 +510,15 @@ def test_scenarios_read_journal_records_with_the_kernels_program_name(tmp_path):
     eng.feed_journal(json.dumps(dict(base, _COMM="smtpd", MESSAGE="connect from x\n" + fail.replace("203.0.113.7", "8.8.8.8"))),
                      scs)
     assert [k for k in eng._buckets] == [("mail-smtp-auth", "203.0.113.7")]
+
+
+def test_authlog_on_by_default_is_idle_without_an_auth_log(env, monkeypatch):
+    """On by default: a host without sshd's log is not an error and gives no daemon warning."""
+    from port_authority.sensors import authlog
+    _cfg, _lists, pipeline, _store, _alerts = env
+    monkeypatch.setitem(authlog.DEFAULT_FILES, "sshd", ["/nonexistent/auth.log"])
+    assert AuthlogConfig().enabled
+    sensor = AuthlogSensor(AuthlogConfig(source="file"), pipeline)
+    sensor.start()
+    assert sensor.error is None and "no auth log" in sensor.idle
+    assert sensor.status()["idle"] == sensor.idle

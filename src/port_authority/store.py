@@ -85,6 +85,16 @@ def _json(raw: Any, default: Any) -> Any:
 
 # Never store secrets in the audit log
 _SENSITIVE_ARGS = {"key", "api_key", "secret", "password", "token", "value"}
+# Inside nested arguments (the setup wizard's answers) a URL is a webhook address, which is a secret too.
+_SENSITIVE_NESTED = _SENSITIVE_ARGS | {"url"}
+
+
+def _redact(value: Any, keys: set = _SENSITIVE_ARGS) -> Any:
+    if isinstance(value, dict):
+        return {k: ("[REDACTED]" if k in keys else _redact(v, _SENSITIVE_NESTED)) for k, v in value.items()}
+    if isinstance(value, list):
+        return [_redact(v, _SENSITIVE_NESTED) for v in value]
+    return value
 
 
 class StoreUnavailable(ValueError):
@@ -539,7 +549,7 @@ class EventStore:
 
     def add_audit(self, *, uid: Optional[int], user: str, role: Optional[str], command: str, args: dict,
                   ok: bool, detail: str = "") -> None:
-        safe_args = {k: ("[REDACTED]" if k in _SENSITIVE_ARGS else v) for k, v in (args or {}).items()}
+        safe_args = _redact(args or {})
         self._run("INSERT INTO audit (ts, uid, user, role, command, args, ok, detail) VALUES (?,?,?,?,?,?,?,?)",
                   (time.time(), uid, user, role, command, json.dumps(safe_args, default=str), 1 if ok else 0,
                    detail[:500]), write=True, keep=True)

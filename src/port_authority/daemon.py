@@ -188,6 +188,9 @@ class Daemon(AdvancedMixin, ProtectMixin):
             "fleet.status": (ROLE_VIEWER, lambda a, i: self.fleet.status() if self.fleet else {"enabled": False}),
             "fleet.sync": (ROLE_ADMIN, self.cmd_fleet_sync),
             "config.reload": (ROLE_ADMIN, lambda a, i: self.reload()),
+            "setup.status": (ROLE_VIEWER, self.cmd_setup_status),
+            "setup.detect": (ROLE_ADMIN, self.cmd_setup_detect),
+            "setup.apply": (ROLE_ADMIN, self.cmd_setup_apply),
             "audit.list": (ROLE_ADMIN, lambda a, i: self.store.list_audit(_arg(a, "limit", int, 50))),
             "store.check": (ROLE_ADMIN, lambda a, i: {**self.store.check(), "status": self.store.status()}),
             "firewall.reapply": (ROLE_ADMIN, self.cmd_firewall_reapply),
@@ -1292,6 +1295,34 @@ class Daemon(AdvancedMixin, ProtectMixin):
 
     def cmd_secret_delete(self, args: dict, ident: Identity) -> dict:
         return {"removed": delete_secret(_arg(args, "table"), _arg(args, "name"), self.secrets_path)}
+
+    # ------------------------------------------------------------------ first-run setup (dashboard)
+    def _setup_config_path(self):
+        from .config import DEFAULT_CONFIG_PATH
+        return self.config_path or DEFAULT_CONFIG_PATH
+
+    def cmd_setup_status(self, args: dict, ident: Identity) -> dict:
+        from . import firstrun
+        return {"done": firstrun.is_done(self._setup_config_path()), "channels": len(self.cfg.alerts.channels),
+                "web_logs": len(self.cfg.sensors.weblog)}
+
+    def cmd_setup_detect(self, args: dict, ident: Identity) -> dict:
+        from . import firstrun
+        return firstrun.detect(configured_logs=[w.path for w in self.cfg.sensors.weblog])
+
+    def cmd_setup_apply(self, args: dict, ident: Identity) -> dict:
+        from . import firstrun
+        answers = args.get("answers")
+        if not isinstance(answers, dict):
+            raise ValueError("answers must be an object")
+        try:
+            plan = firstrun.build_plan(answers)
+            path = firstrun.apply(plan, self._setup_config_path(), self.secrets_path)
+        except firstrun.SetupError as exc:
+            raise ValueError(str(exc)) from None
+        result = self.reload()
+        test = self.alerts.test() if self.cfg.alerts.enabled and self.cfg.alerts.channels else {}
+        return {"path": str(path), "notes": result.get("notes", []), "test": test}
 
     def cmd_digest(self, args: dict, ident: Identity) -> dict:
         d = self._run_digest(send=_arg(args, "send", bool, False))

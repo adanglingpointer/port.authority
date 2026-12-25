@@ -1010,6 +1010,8 @@ def build_parser() -> argparse.ArgumentParser:
     register(sub, sp, lsub)
     from .cli_protect import register as register_protect
     register_protect(sub, sp)
+    from .cli_setup import register as register_setup
+    register_setup(sub, sp)
     return p
 
 

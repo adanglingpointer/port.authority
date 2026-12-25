@@ -18,6 +18,7 @@ SRC="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 ADMINS=()
 VIEWERS=()
 START=0
+SETUP=1
 DEPS_ONLY=0
 NO_SERVICE=0
 NO_KERNEL=0
@@ -42,11 +43,12 @@ Usage: sudo scripts/install.sh [options]
   --admin USER       add USER to port-authority-admin and port-authority (repeatable)
   --viewer USER      add USER to port-authority (read-only) (repeatable)
   --start            enable and start the service after installing (monitor mode)
+  --no-setup         skip the first-run questions (alerts, web logs); run 'port-authority setup' later
   --with-sudoers     install /etc/sudoers.d/port-authority (service control + panic for admins)
   --no-nfqueue       skip the NetfilterQueue build (web-log sensor + lists only)
   --with-xdp         install clang/libbpf/bpftool, build the XDP fast-path object, add the systemd drop-in
   --with-ebpf        build the pa-ebpf agent (installs Go, clang, libbpf headers) and add the systemd
-                     drop-in; enable it with [ebpf] enabled = true (release packages already include it)
+                     drop-in; [ebpf] detection is on by default (release packages already include the agent)
   --with-outbound-attribution
                      add CAP_SYS_PTRACE (systemd drop-in) so outbound alerts can name the process
   --with-host-defense
@@ -70,6 +72,7 @@ while [[ $# -gt 0 ]]; do
     --admin) [[ $# -ge 2 ]] || die "--admin needs a user"; ADMINS+=("$2"); shift 2 ;;
     --viewer) [[ $# -ge 2 ]] || die "--viewer needs a user"; VIEWERS+=("$2"); shift 2 ;;
     --start) START=1; shift ;;
+    --no-setup) SETUP=0; shift ;;
     --with-sudoers) WITH_SUDOERS=1; shift ;;
     --no-nfqueue) NO_NFQUEUE=1; shift ;;
     --with-xdp) WITH_XDP=1; shift ;;
@@ -281,7 +284,7 @@ if [[ $WITH_EBPF -eq 1 ]]; then
     || die "building pa-ebpf failed (needs Go 1.21+, clang and the libbpf headers)"
   install -D -m 0755 "$SRC/agent/pa-ebpf" /usr/lib/port-authority/pa-ebpf
   "/usr/lib/port-authority/pa-ebpf" --check >/dev/null 2>&1 || warn "pa-ebpf --check failed: see 'sudo /usr/lib/port-authority/pa-ebpf --check'"
-  log "installed /usr/lib/port-authority/pa-ebpf (enable detection with [ebpf] enabled = true; the CVE shields use it right away)"
+  log "installed /usr/lib/port-authority/pa-ebpf (detection and the CVE shields use it after a restart)"
 fi
 
 # desktop prompt for [runtime] blocks; it starts only in graphical sessions, and only answers for admins
@@ -364,6 +367,25 @@ if [[ $WITH_SUDOERS -eq 1 ]]; then
   rm -f "$tmp"
 fi
 
+# --------------------------------------------------------------------- first-run setup
+# Asks where alerts should go and which web logs to read; everything else is found on its own. Needs a
+# terminal: through `curl ... | sudo bash` the questions are read from /dev/tty.
+SETUP_DONE=0
+if [[ $SETUP -eq 1 ]]; then
+  if [[ -t 0 ]]; then
+    if "$PA_BIN" setup --if-needed; then SETUP_DONE=1; else warn "setup did not finish; run 'sudo port-authority setup' later"; fi
+  elif { : </dev/tty; } 2>/dev/null; then
+    if "$PA_BIN" setup --if-needed </dev/tty; then SETUP_DONE=1; else warn "setup did not finish; run 'sudo port-authority setup' later"; fi
+  else
+    log "no terminal: skipping the setup questions (run 'sudo port-authority setup' later)"
+  fi
+fi
+if [[ $SETUP_DONE -eq 1 ]]; then
+  STEP2="Alerts and web logs: done (change them with: sudo port-authority setup)"
+else
+  STEP2="Alerts and web logs:   sudo port-authority setup"
+fi
+
 # --------------------------------------------------------------------- done
 cat <<EOF
 
@@ -371,7 +393,7 @@ $(printf '\033[1;32m')port.authority installed.$(printf '\033[0m')  Mode: MONITO
 
 Next steps:
   1. Add your own admin/VPN addresses to [lists] allow in $ETC/config.toml
-  2. (Optional) enable HTTPS inspection via [[sensors.weblog]] in the same file
+  2. $STEP2
   3. (Optional) LLM review:   sudo port-authority llm set-key anthropic
                               then set [llm] enabled = true
   4. Check everything:        sudo port-authority doctor

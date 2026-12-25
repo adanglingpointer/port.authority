@@ -456,6 +456,8 @@ def render_memory(m: dict) -> str:
 
 
 def render_ebpf(e: dict) -> str:
+    if e.get("idle"):
+        return f"the eBPF agent is on but not running: {e['idle']}"
     if not e.get("enabled"):
         return "the eBPF agent is disabled ([ebpf] enabled = false)"
     state = "running" if e.get("running") else "NOT RUNNING"

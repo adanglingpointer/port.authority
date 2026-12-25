@@ -38,9 +38,10 @@ LOGIN_TTL = 300
 VIEW_COMMANDS = {"status", "whoami", "events.list", "events.get", "ban.list", "allow.list", "deny.list",
                  "intel.status", "geo.status", "ja4.top", "suppress.list", "mode.get", "alerts.status",
                  "fleet.status", "feedback.status", "llm.usage", "incidents.list", "campaigns.list",
-                 "playbook.pending", "patch.list"}
+                 "playbook.pending", "patch.list", "setup.status", "setup.detect"}
 ACTION_COMMANDS = {"ban.add", "ban.remove", "allow.add", "allow.remove", "deny.add", "deny.remove", "events.mark",
-                   "mode.set", "suppress.remove", "intel.update", "llm.pause", "llm.resume"}
+                   "mode.set", "suppress.remove", "intel.update", "llm.pause", "llm.resume",
+                   "setup.apply"}
 STATIC = {"/": ("index.html", "text/html; charset=utf-8"), "/app.js": ("app.js", "text/javascript; charset=utf-8"),
           "/app.css": ("app.css", "text/css; charset=utf-8")}
 CSP = ("default-src 'none'; script-src 'self'; style-src 'self'; img-src 'self' data:; connect-src 'self'; "

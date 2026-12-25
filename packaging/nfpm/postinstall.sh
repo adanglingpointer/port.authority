@@ -55,10 +55,11 @@ if ! "$PREFIX/venv/bin/python" -c 'import netfilterqueue' 2>/dev/null; then
 fi
 cat <<'MSG'
 port.authority installed in MONITOR mode (nothing is blocked yet).
-  1. Add your admin/VPN IPs to [lists] allow in /etc/port-authority/config.toml
-  2. sudo port-authority doctor
-  3. sudo systemctl enable --now port-authority      (Alpine: rc-update add port-authority; rc-service port-authority start)
-  4. Admins: sudo usermod -aG port-authority,port-authority-admin <user>
+  1. sudo port-authority setup      (alerts by email, Slack, ntfy, Telegram...; finds your web logs)
+  2. Add your admin/VPN IPs to [lists] allow in /etc/port-authority/config.toml
+  3. sudo port-authority doctor
+  4. sudo systemctl enable --now port-authority      (Alpine: rc-update add port-authority; rc-service port-authority start)
+  5. Admins: sudo usermod -aG port-authority,port-authority-admin <user>
 Emergency off switch: sudo port-authority panic
 MSG
 exit 0
