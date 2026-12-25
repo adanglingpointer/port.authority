@@ -61,6 +61,7 @@ class Pool:
     name: str
     file: str            # path inside the host, e.g. /etc/php/8.1/fpm/pool.d/www.conf
     user: str = ""
+    chdir: str = ""
     values: Dict[str, str] = field(default_factory=dict)  # php_value / php_admin_value / *_flag
     ini: Dict[str, str] = field(default_factory=dict)     # effective php.ini values for this pool
 
@@ -146,6 +147,9 @@ def php_pools(h: Host) -> List[Pool]:
                 val = _unquote(val.split(";", 1)[0])
                 if key == "user":
                     cur.user = val
+                    continue
+                if key == "chdir":
+                    cur.chdir = val
                     continue
                 m = re.match(r"^php(?:_admin)?_(?:value|flag)\[([^\]]+)\]$", key)
                 if m:

@@ -9,6 +9,8 @@ agent reports each one. With the BPF LSM active it also checks that blocking den
   3. secret access: the service opens /etc/shadow
   4. outbound connection from the service
   5. privilege change: a process with real uid 65534 becomes root via commit_creds (setresuid path)
+  6. site boundaries: a process of one site's user (uid 64990) opens a file in another site's folder; its own
+     folder and shared folders stay quiet; with the BPF LSM the open is refused
 
 Exit codes: 0 = all passed, 1 = a detection failed, 77 = skipped (hooks not attachable here).
 """
@@ -165,6 +167,52 @@ def main() -> int:
         check("blocking events reported", expect("blocked_execmem") is not None and expect("blocked_inject") is not None)
     else:
         print("SKIP blocking tests: BPF LSM not active (boot with lsm=...,bpf)")
+
+    # --- site boundaries: uid 64990 is site 1 (/tmp/pa-site-a/), site 2 owns /tmp/pa-site-b/ and its
+    # shared/ subfolder belongs to nobody (0). Files are world-readable, so only the agent can stop the read.
+    import shutil
+    import tempfile
+    base = tempfile.mkdtemp(prefix="pa-sites-")
+    os.chmod(base, 0o755)
+    a, b = os.path.join(base, "a") + "/", os.path.join(base, "b") + "/"
+    for d in (a, b, b + "shared/"):
+        os.makedirs(d, exist_ok=True)
+        os.chmod(d, 0o755)
+    for f in (a + "own.txt", b + "wp-config.php", b + "shared/lib.php"):
+        with open(f, "w") as fh:
+            fh.write("x")
+        os.chmod(f, 0o644)
+    opener = "import os,sys; os.setresuid(64990,64990,64990)\nfor p in sys.argv[1:]:\n" \
+             "    try:\n        open(p).read(1); print('read')\n    except PermissionError:\n        print('denied')"
+
+    def as_site_user(*paths):
+        return subprocess.run([sys.executable, "-c", opener, *paths], capture_output=True, text=True).stdout.split()
+
+    sites = {"site_uids": {"64990": 1}, "roots": [{"path": a, "site": 1}, {"path": b, "site": 2},
+                                                 {"path": b + "shared/", "site": 0}]}
+    cmd({"op": "sites", **sites, "mode": 1})
+    time.sleep(0.3)
+    as_site_user(a + "own.txt", b + "shared/lib.php")
+    check("site boundaries: own and shared folders stay quiet",
+          expect("site", timeout=1.0) is None)
+    as_site_user(b + "wp-config.php")
+    ev = expect("site", path=b + "wp-config.php")
+    check("site boundaries: reading another site's file reported", ev is not None and ev.get("site") == 1
+          and ev.get("other_site") == 2, json.dumps(ev)[:200] if ev else "")
+    cmd({"op": "sites", **sites, "pairs": [[1, 2]], "mode": 1})
+    time.sleep(0.3)
+    as_site_user(b + "wp-config.php")
+    check("site boundaries: an allowed pair stays quiet", expect("site", timeout=1.0) is None)
+    if hooks.get("pa_lsm_file_open") == "lsm":
+        cmd({"op": "sites", **sites, "mode": 2})
+        time.sleep(0.3)
+        out = as_site_user(a + "own.txt", b + "wp-config.php")
+        check("site blocking: own file read, other site's file refused", out == ["read", "denied"], str(out))
+        check("site blocking reported", expect("blocked_site", path=b + "wp-config.php") is not None)
+    else:
+        print("SKIP site blocking: pa_lsm_file_open not attached (BPF LSM not active)")
+    cmd({"op": "sites", "site_uids": {}, "roots": [], "mode": 0})
+    shutil.rmtree(base, ignore_errors=True)
 
     victim.kill()
     agent.stdin.close()

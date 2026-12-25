@@ -511,6 +511,19 @@ creds_score = 95
 file_score = 85
 persistence_score = 90
 connect_score = 70
+# Site boundaries: a process running as one site's user (a PHP-FPM pool, a Node.js or Python app) opening a
+# file in another site's folders. Sites are found by themselves (Plesk, cPanel, DirectAdmin, HestiaCP,
+# CloudPanel, PHP-FPM pools, web roots, systemd app services); `port-authority ebpf sites` lists them.
+# Root and the web server's own accounts (www-data, apache, nginx) never belong to a site.
+site_boundaries = true
+# Also refuse crossings in the kernel. Needs the BPF LSM and kernel blocking active (block above). Turn it on
+# once `port-authority events` has shown no crossings you want for a while.
+site_block = false
+site_score = 90
+sites = []                     # more sites: ["alice:/srv/alice-app/"]
+site_shared = []               # folders every site may use, even inside a site: ["/var/www/shared-libs/"]
+site_allow = []                # crossings that are fine: ["shop.example.com>cdn.example.com"] (site names or users)
+site_refresh = "5m"
 
 # Fileless / in-memory attack scanner: reads the memory maps of service processes periodically.
 # Flags code mapped from memory (memfd), deleted files or /tmp, injected libraries, LD_PRELOAD,
