@@ -5,6 +5,13 @@ should go. The installer runs it at the end (`--no-setup` skips it). Release pac
 while they install, so after `apt`/`dnf`/`apk`/`pacman` you run it once yourself. The dashboard has the same
 questions on its **Setup** card, which opens by itself for an admin until alerts are set up.
 
+## Protection and the scan
+
+The first question is the protection setting: Monitor then On (the default), On, Monitor or Off, explained
+in [protection.md](protection.md). At the end, setup records what is installed, running and listening on
+the machine as the baseline that later changes are compared with (`port-authority inventory`). In
+`--answers`, `"protection": "on"` (or `monitor`, `auto`, `off`) sets it.
+
 ## What it looks for
 
 No single stack is assumed. Each of these is found by its configuration or install directory, and any

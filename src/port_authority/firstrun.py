@@ -184,7 +184,8 @@ def build_plan(answers: Dict[str, Any], hostname: Optional[str] = None) -> Dict[
          "channels": [{"type": "slack"|"discord"|"webhook", "url": ...},
                       {"type": "ntfy", "topic": ..., "url": "https://ntfy.sh", "token": ...},
                       {"type": "telegram", "token": ..., "chat_id": ...}],
-         "web_logs": ["/var/log/nginx/*access*.log", ...], "dashboard": false}
+         "web_logs": ["/var/log/nginx/*access*.log", ...], "dashboard": false,
+         "protection": "monitor-then-on" | "on" | "monitor" | "off"}
     """
     host = hostname or socket.gethostname()
     channels: List[Dict[str, Any]] = []
@@ -265,6 +266,12 @@ def build_plan(answers: Dict[str, Any], hostname: Optional[str] = None) -> Dict[
             raise SetupError(str(exc)) from None
         weblogs.append({"path": str(path)})
     settings: Dict[str, Any] = {}
+    if answers.get("protection"):
+        from .protection import normalize
+        try:
+            settings["general"] = {"protection": normalize(answers["protection"])}
+        except ValueError as exc:
+            raise SetupError(str(exc)) from None
     if channels:
         settings["alerts"] = {"enabled": True, "channels": channels}
     if weblogs:

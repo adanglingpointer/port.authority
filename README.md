@@ -81,7 +81,10 @@ cd port-authority
 sudo ./scripts/install.sh --admin "$USER"          # add --with-xdp / --with-outbound-attribution if wanted
 ```
 
-The installer ends with a few questions (`port-authority setup`): where alerts should go (email through the
+The installer ends with a few questions (`port-authority setup`). The first is how much to protect:
+**Monitor then On** (the default: it watches for 24 hours, then starts blocking by itself and tells you),
+**On**, **Monitor** (blocks nothing) or **Off**. [docs/protection.md](docs/protection.md) Then it scans the
+machine for what is installed, running and listening, so that what appears later stands out. Then: where alerts should go (email through the
 mail server on the host or your own SMTP server, Slack, Discord, ntfy, Telegram or a webhook) and which web
 access logs to read. It finds those logs itself for nginx, Apache, LiteSpeed, Plesk, cPanel, CloudPanel,
 ISPConfig, DirectAdmin, HestiaCP, CyberPanel and Virtualmin, in any combination or none. The same questions
@@ -97,7 +100,7 @@ port-authority replay /var/log/nginx/access.log     # dry run on real history be
 sudo systemctl enable --now port-authority          # Alpine: rc-update add port-authority && rc-service port-authority start
 port-authority status
 port-authority dashboard login                      # one-time link to the web UI (if [dashboard] is enabled)
-sudo port-authority mode enforce                    # when you're happy with what it flags
+sudo port-authority protection on                   # block now, instead of after the first 24 hours
 ```
 
 **Locked out, or something misbehaving?** Run `sudo port-authority panic`. It removes all port.authority rules immediately, without needing the daemon.
