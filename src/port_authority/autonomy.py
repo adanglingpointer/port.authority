@@ -154,7 +154,8 @@ class AutonomyManager:
         """Effective level: the configured one, unless stopped by the breaker or ``autonomy off``."""
         if self.runtime.get("autonomy_off") or self.runtime.get("autonomy_tripped"):
             return "manual"
-        return self.cfg.level
+        hook = getattr(self, "level_hook", None)  # the protection setting: "assisted" while On
+        return hook(self.cfg.level) if hook is not None else self.cfg.level
 
     def allows(self, needed: str) -> bool:
         return LEVELS.index(self.level()) >= LEVELS.index(needed)

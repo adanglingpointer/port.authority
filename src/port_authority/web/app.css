@@ -76,3 +76,4 @@ body:not(.is-admin) .admin-only { display: none; }
 .setup-grid input { width: 100%; box-sizing: border-box; }
 .setup-found { margin: 4px 0 12px; padding-left: 18px; }
 [hidden] { display: none !important; }
+.protection-pick select { font: inherit; padding: 2px 6px; border-radius: 999px; }

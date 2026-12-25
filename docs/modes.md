@@ -1,8 +1,11 @@
 # Modes: monitor, selective, enforce
 
+Most setups only need the protection setting (On, Monitor, Monitor then On, Off) in
+[protection.md](protection.md), which picks the mode for you. This page is the detail behind it.
+
 | Mode | What is blocked |
 |---|---|
-| `monitor` (default) | Nothing new. Detections are logged as "would-block". Your own deny list is always applied. |
+| `monitor` (the first 24 hours of Monitor then On) | Nothing new. Detections are logged as "would-block". Your own deny list is always applied. |
 | `selective` | Only the near-certain: signature rules whose own score is at least `selective_min_score` (95: the named-exploit signatures such as Log4Shell, Shellshock, Spring4Shell, reverse shells), approved virtual patches and your own rules at that score, the CVE shields, and your deny list. Everything else is still only logged. |
 | `enforce` | Everything at or above the block threshold: drops, escalating bans, challenges, quarantine, playbooks. |
 

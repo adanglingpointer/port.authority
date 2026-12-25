@@ -12,7 +12,16 @@
   <div class="brand"><span class="dot"></span><span>port<span class="muted">.</span>authority</span></div>
   <div class="bar-right">
     <button id="setup-open" class="link admin-only" type="button">Setup</button>
-    <button id="mode" class="pill" type="button" title="Mode">…</button>
+    <label class="protection-pick" title="Protection">
+      <select id="protection" aria-label="Protection">
+        <option value="monitor-then-on">Monitor then On</option>
+        <option value="on">On</option>
+        <option value="monitor">Monitor</option>
+        <option value="off">Off</option>
+        <option value="custom" disabled>Custom</option>
+      </select>
+    </label>
+    <button id="mode" class="pill" type="button" title="Mode (advanced)">…</button>
     <span id="who" class="muted"></span>
     <a href="/logout" class="link">Log out</a>
   </div>
@@ -26,6 +35,12 @@
     <p class="muted">What runs on this server was looked up already. Say where alerts should go and you are done.</p>
     <ul id="setup-found" class="setup-found"></ul>
     <form id="setup-form" autocomplete="off">
+      <fieldset><legend>Protection</legend>
+        <label><input type="radio" name="protection" value="monitor-then-on" checked> <b>Monitor then On</b> (recommended): watch and learn for 24 hours, then block by itself</label>
+        <label><input type="radio" name="protection" value="on"> <b>On</b>: block suspicious traffic and processes now</label>
+        <label><input type="radio" name="protection" value="monitor"> <b>Monitor</b>: block nothing, watch and report</label>
+        <label><input type="radio" name="protection" value="off"> <b>Off</b>: no firewall rules, no alerts</label>
+      </fieldset>
       <fieldset id="setup-logs-box" hidden><legend>Web access logs to read</legend><div id="setup-logs"></div></fieldset>
       <fieldset><legend>Email</legend>
         <label>Your address <input name="email" type="email" placeholder="you@example.com"></label>

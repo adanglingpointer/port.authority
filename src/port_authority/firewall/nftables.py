@@ -126,6 +126,7 @@ class NftablesFirewall:
         self.cfg = cfg
         self.runner = runner or NftRunner(cfg.nft_binary)
         self.applied = False
+        self.suspended = False
         self.dirty = False
         # populated by the daemon from other subsystems
         self.extra: Dict[str, Dict[int, List[str]]] = {name: {4: [], 6: []} for name in EXTRA_SETS}
@@ -469,6 +470,9 @@ class NftablesFirewall:
     # ---------------------------------------------------------------- operations
     def apply(self, lists: ListManager, *, inspect: bool = True) -> None:
         """Atomically replace the tables (lists + rules + sets) in one nft transaction."""
+        if self.suspended:  # protection "off": no rules; teardown() removed what was there
+            self.dirty = False
+            return
         try:
             self.apply_dos(lists)
         except Exception as exc:  # noqa: BLE001 - whatever goes wrong there, the main firewall must still load
