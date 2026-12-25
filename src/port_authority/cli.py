@@ -311,8 +311,8 @@ def cmd_check_config(args) -> int:
     except ConfigError as exc:
         print(f"invalid: {exc}")
         return 1
-    print(f"ok: {cfg.path or '(built-in defaults)'}  protection={cfg.general.protection}  mode={cfg.general.mode}  ports={cfg.firewall.ports}  "
-          f"llm={'on' if cfg.llm.enabled else 'off'}")
+    print(f"ok: {cfg.path or '(built-in defaults)'}  protection={cfg.general.protection}  "
+          f"mode={cfg.general.mode}  ports={cfg.firewall.ports}  llm={'on' if cfg.llm.enabled else 'off'}")
     return 0
 
 
