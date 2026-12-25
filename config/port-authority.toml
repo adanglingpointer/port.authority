@@ -5,9 +5,15 @@
 # API keys do NOT go in this file. Use: sudo port-authority llm set-key <provider>
 
 [general]
-# "monitor" logs what *would* be blocked; "enforce" drops and bans.
-# Start in monitor mode, review `port-authority events` for a few days, then switch.
-mode = "monitor"
+# Protection, the one setting most people need (or: sudo port-authority protection <setting>):
+#   "monitor-then-on"  watch and learn for monitor_first, then turn On by itself (alerts you, with the undo)
+#   "on"               block what is over the thresholds, with the AI helpers ("assisted" autonomy)
+#   "monitor"          block nothing; watch, learn and report
+#   "off"              no firewall rules, no alerts (events are still logged here)
+#   "custom"           advanced: use `mode` below and [autonomy] level exactly as set
+protection = "monitor-then-on"
+monitor_first = "24h"
+# mode = "monitor"                       # custom only: monitor | selective | enforce (docs/modes.md)
 log_level = "info"                       # debug | info | warning | error
 state_dir = "/var/lib/port-authority"    # lists.json, events.db, runtime.json
 socket_path = "/run/port-authority/control.sock"
@@ -23,6 +29,9 @@ redact_events = true
 # SQLite's structure check on events.db while running. A damaged file is replaced without a restart and what can
 # still be read is copied across (docs/resilience.md). "0" = never.
 db_check_interval = "24h"
+# Once a day, compare what is installed, running and listening with the baseline the setup took, and alert
+# on what is new (port-authority inventory). "0" = never.
+inventory_interval = "24h"
 # Alert when the filesystem of state_dir has less free space than this (MB). 0 = off.
 min_free_mb = 100
 # Read-only accounts (viewer role): seconds of command time each may use per minute, and commands each may
@@ -101,6 +110,9 @@ conn_rate_limit = 300       # new connections from one source...
 conn_rate_window = "10s"    # ...within this window
 http_error_limit = 40       # 4xx responses to one source (from web logs)...
 http_error_window = "60s"   # ...within this window
+exploit_probe_limit = 6     # different paths matching a signature from one source...
+exploit_probe_window = "60s"  # ...within this window: banned (exploit_probe_score = 92)
+exploit_probe_ua_limit = 3  # ...or this many paths with this many different User-Agents (bots rotating disguises)
 payload_anomaly = true      # flag binary data on plaintext ports, unusual sizes
 max_tracked_sources = 100000
 

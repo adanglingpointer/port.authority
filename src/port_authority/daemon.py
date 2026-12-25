@@ -188,6 +188,11 @@ class Daemon(AdvancedMixin, ProtectMixin):
             "fleet.status": (ROLE_VIEWER, lambda a, i: self.fleet.status() if self.fleet else {"enabled": False}),
             "fleet.sync": (ROLE_ADMIN, self.cmd_fleet_sync),
             "config.reload": (ROLE_ADMIN, lambda a, i: self.reload()),
+            "protection.get": (ROLE_VIEWER, lambda a, i: self.protection.status()),
+            "protection.set": (ROLE_ADMIN, lambda a, i: self.protection.set(_arg(a, "value"), i.user)),
+            "inventory.status": (ROLE_VIEWER, lambda a, i: self.inventory.status()),
+            "inventory.check": (ROLE_ADMIN, lambda a, i: {"changes": self.inventory.check()}),
+            "inventory.accept": (ROLE_ADMIN, self.cmd_inventory_accept),
             "setup.status": (ROLE_VIEWER, self.cmd_setup_status),
             "setup.detect": (ROLE_ADMIN, self.cmd_setup_detect),
             "setup.apply": (ROLE_ADMIN, self.cmd_setup_apply),
@@ -257,9 +262,29 @@ class Daemon(AdvancedMixin, ProtectMixin):
             atomic_write_json(self.runtime_path, dict(self.runtime), backup=True, what="runtime settings (mode)")
 
     def base_mode(self) -> str:
-        """The mode an admin chose (runtime command, else config.toml)."""
+        """The mode an admin chose (runtime `mode` command), else the protection setting's, else config.toml."""
         mode = self.runtime.get("mode")
-        return mode if mode in MODES else self.cfg.general.mode
+        if mode in MODES:
+            return mode
+        protection = getattr(self, "protection", None)
+        chosen = protection.mode() if protection is not None else None
+        return chosen or self.cfg.general.mode
+
+    def _protection_changed(self) -> None:
+        """A new protection setting (or Monitor then On switching itself On): mode, alerts, firewall."""
+        off = self.protection.setting() == "off"
+        self.alerts.paused = off
+        fw = self.firewall
+        if fw is not None and getattr(fw, "suspended", False) != off:
+            fw.suspended = off
+            try:
+                if off:
+                    fw.teardown()
+                else:
+                    fw.apply(self.lists, inspect=self.inspect_enabled)
+            except FirewallError as exc:
+                log.error("firewall %s failed: %s", "removal" if off else "apply", exc)
+        self._mode_changed()
 
     def _emergency(self) -> Optional[dict]:
         em = self.runtime.get("emergency")
@@ -274,7 +299,12 @@ class Daemon(AdvancedMixin, ProtectMixin):
         if em:
             left = max(0, int((em["until"] - time.time()) // 60))
             return f"emergency enforce, {left} min left, then back to {self.base_mode()}: {em.get('reason', '')}"
-        return "runtime (port-authority mode)" if self.runtime.get("mode") in MODES else "config.toml"
+        if self.runtime.get("mode") in MODES:
+            return "runtime (port-authority mode)"
+        protection = getattr(self, "protection", None)
+        if protection is not None and protection.setting() != "custom":
+            return f"protection: {protection.status()['label']} ({protection.source()})"
+        return "config.toml"
 
     def _provider_factory(self):
         return build_provider(self.cfg.llm, get_api_key(self.cfg.llm.provider, self.secrets_path))
@@ -314,6 +344,14 @@ class Daemon(AdvancedMixin, ProtectMixin):
         self._last_digest = self.runtime.get("last_digest")
         self.bus = EventBus()
         self.store = EventStore(os.path.join(cfg.general.state_dir, "events.db"), bus=self.bus)
+        from .protection import Protection
+        from .store import would_block_rows
+        self.protection = Protection(lambda: self.cfg, self.runtime, self._save_runtime, self._protection_changed,
+                                     publish=self.bus.publish,
+                                     false_positives=lambda since: sum(
+                                         1 for r in would_block_rows(self.store, since) if r[2] == "fp"))
+        from .inventory import Inventory
+        self.inventory = Inventory(cfg.general.state_dir, publish=self.bus.publish)
         self.store.redact = cfg.general.redact_events
         self.lists = ListManager(
             os.path.join(cfg.general.state_dir, "lists.json"), never_ban=cfg.lists.never_ban,
@@ -358,6 +396,7 @@ class Daemon(AdvancedMixin, ProtectMixin):
             self.warnings += permission_warnings(self.secrets_path)
 
         self.alerts = AlertDispatcher(cfg.alerts, self.secrets_path, self.bus)
+        self.alerts.paused = self.protection.setting() == "off"
         self.alerts.start()
         self.exports = ExportManager(cfg.export, self.bus)
         self.warnings += [f"export disabled: {e}" for e in self.exports.errors]
@@ -390,6 +429,7 @@ class Daemon(AdvancedMixin, ProtectMixin):
 
         if cfg.firewall.enabled:
             self.firewall = NftablesFirewall(cfg.firewall, self.runner)
+            self.firewall.suspended = self.protection.setting() == "off"  # Off: no rules at all
             if self.outbound is not None:
                 self.outbound.firewall = self.firewall
             self._configure_firewall(cfg)
@@ -612,7 +652,8 @@ class Daemon(AdvancedMixin, ProtectMixin):
         now = time.time() if now is None else now
         last = self._last_jobs
         jobs = (("sweep", 5, self.tick), ("retry saves", 15, self._retry_saves), ("disk watch", 60, self._check_disk),
-                ("purge", 3600, self._purge_events), ("database check", self.cfg.general.db_check_interval, self._check_db))
+                ("purge", 3600, self._purge_events), ("database check", self.cfg.general.db_check_interval, self._check_db),
+                ("inventory", self.cfg.general.inventory_interval, self.inventory.check))
         for name, every, job in jobs:
             if not every:
                 continue
@@ -622,8 +663,13 @@ class Daemon(AdvancedMixin, ProtectMixin):
             if 0 <= since < every:
                 continue
             # the first database check waits one interval: the file was opened and read a moment ago
-            if name == "database check" and name not in last:
+            if name in ("database check", "inventory") and name not in last:
                 last[name] = now
+                if name == "inventory" and self.inventory.baseline() is None:
+                    try:
+                        job()  # setup did not take one: this start is the baseline
+                    except Exception:
+                        log.exception("inventory baseline failed; it is tried again in %ds", every)
                 continue
             last[name] = now
             try:
@@ -680,6 +726,10 @@ class Daemon(AdvancedMixin, ProtectMixin):
 
     def tick(self) -> None:
         self.lists.sweep()
+        try:
+            self.protection.tick()
+        except Exception:  # noqa: BLE001 - the sweep must go on
+            log.exception("protection tick failed")
         now = time.time()
         # A large ban table is megabytes of JSON: written once a minute then, not at every sweep.
         if self.lists.dirty and (self.lists.ban_count() < 5000 or now - self._last_lists_save >= 60):
@@ -968,6 +1018,7 @@ class Daemon(AdvancedMixin, ProtectMixin):
             "uptime": int(time.time() - self.started_at),
             "mode": self.mode(),
             "mode_source": self._mode_source(),
+            "protection": self.protection.status(),
             "firewall": {
                 "enabled": fw.enabled,
                 "applied": bool(self.firewall and self.firewall.applied),
@@ -1331,8 +1382,18 @@ class Daemon(AdvancedMixin, ProtectMixin):
         except firstrun.SetupError as exc:
             raise ValueError(str(exc)) from None
         result = self.reload()
+        chosen = plan["settings"].get("general", {}).get("protection")
+        if chosen:
+            self.protection.set(chosen, ident.user)
         test = self.alerts.test() if self.cfg.alerts.enabled and self.cfg.alerts.channels else {}
-        return {"path": str(path), "notes": result.get("notes", []), "test": test}
+        from .inventory import summary
+        inv = summary(self.inventory.baseline() or self.inventory.take_baseline())
+        return {"path": str(path), "notes": result.get("notes", []), "test": test, "inventory": inv}
+
+    def cmd_inventory_accept(self, args: dict, ident: Identity) -> dict:
+        from .inventory import summary
+        inv = self.inventory.take_baseline()
+        return {"summary": summary(inv)}
 
     def cmd_digest(self, args: dict, ident: Identity) -> dict:
         d = self._run_digest(send=_arg(args, "send", bool, False))

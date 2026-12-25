@@ -163,6 +163,11 @@ BUILTIN_RULES: List[Rule] = [
        r"|^[a-z]{3,7} https?://(?:[a-z0-9-]+\.)*(?:azenv\.net|proxyjudge\.[a-z.]+|httpbin\.org|ip-api\.com|icanhazip\.com"
        r"|ipinfo\.io|api\.ipify\.org|checkip\.amazonaws\.com|ifconfig\.(?:me|co)|whatismyip[a-z.]*|google\.com"
        r"|bing\.com|baidu\.com|yahoo\.com|wikipedia\.org|example\.com)(?::\d+)?[/\s]"),
+    # A bot that has asked both decoy servers for the FreePBX admin page every hour for two days, always as
+    # User-Agent "xfa1" (live decoy, 24-25 Dec 2026): 85 every time, never banned. The admin page alone is a
+    # real FreePBX's own login, so only that page asked for by that bot is near-certain.
+    _r("PA-8011", "FreePBX admin probe by recon bot", "recon", 90,
+       r"^[a-z]{3,7} /admin/config\.php[^\r\n]*[\s\S]{0,1500}?^user-agent:[ \t]*xfa1[ \t]*\r?$", re.M),
     _r("PA-8008", "AI agent credential/config harvest", "recon", 80,
        r"/(?:\.claude/|\.cursor/(?:mcp|settings)\.json|\.continue/config\.|\.codeium/|\.windsurf/|\.amazonq/mcp\.json"
        r"|\.junie/mcp\.json|\.vscode/mcp\.json|\.mcp\.json|claude_desktop_config\.json|mcp_config\.json)"),

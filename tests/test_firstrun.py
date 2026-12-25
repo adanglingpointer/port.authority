@@ -138,7 +138,8 @@ def test_terminal_interview_asks_only_what_it_cannot_find(tmp_path):
     touch(root, "/etc/apache2/apache2.conf", "/var/log/apache2/access.log")
     found = firstrun.detect(root, probe_mail=False)
     found["local_mail"] = {"banner": "220 web1 ESMTP Postfix"}
-    replies = iter(["",                 # watch the apache logs: yes
+    replies = iter(["2",                # protection: On
+                    "",                 # watch the apache logs: yes
                     "me@example.com",   # email
                     "",                 # use the local mail server: yes
                     "3", "", "",        # ntfy, default topic and server
@@ -146,7 +147,7 @@ def test_terminal_interview_asks_only_what_it_cannot_find(tmp_path):
                     "n"])               # no dashboard
     out = []
     answers = interview(found, Prompter(ask=lambda q: next(replies), secret=lambda q: "", out=out.append))
-    assert answers["web_logs"] == ["/var/log/apache2/*access*.log"]
+    assert answers["web_logs"] == ["/var/log/apache2/*access*.log"] and answers["protection"] == "on"
     assert answers["email_via"] == "local" and answers["channels"][0]["type"] == "ntfy"
     assert answers["channels"][0]["topic"].startswith("pa-") and answers["dashboard"] is False
     plan = firstrun.build_plan(answers, hostname="web1.example")

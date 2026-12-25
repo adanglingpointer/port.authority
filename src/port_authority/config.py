@@ -103,7 +103,11 @@ def _range(name: str, value: Any, lo: float, hi: float) -> None:
 
 @dataclass
 class GeneralConfig:
-    mode: str = "monitor"
+    # The one setting most people need: monitor-then-on | on | monitor | off | custom (docs/protection.md).
+    # A config.toml that sets `mode` but not `protection` reads as "custom", so an existing setup keeps working.
+    protection: str = "custom"
+    monitor_first: Any = "24h"     # monitor-then-on: how long to watch before turning itself On
+    mode: str = "monitor"          # advanced: used as is with protection = "custom"
     log_level: str = "info"
     state_dir: str = "/var/lib/port-authority"
     socket_path: str = DEFAULT_SOCKET_PATH
@@ -114,6 +118,7 @@ class GeneralConfig:
     # excerpt of an event before it is stored, exported or sent in an alert. Text that looks like an attack is kept.
     redact_events: bool = True
     db_check_interval: Any = "24h"  # SQLite's structure check on events.db while running; "0" = never
+    inventory_interval: Any = "24h"  # compare installed/running/listening with the setup baseline; "0" = never
     min_free_mb: int = 100          # alert when the state directory's filesystem has less free space; 0 = off
     # Read-only accounts (viewer role) share the daemon with the packet path. Each may use this many seconds
     # of command time per minute and run this many commands at once; beyond that it is told to wait. 0 = no limit.
@@ -124,11 +129,21 @@ class GeneralConfig:
         self.db_check_interval = parse_duration(self.db_check_interval)
         if self.db_check_interval and self.db_check_interval < 600:
             raise ConfigError("general.db_check_interval must be 0 (never) or at least 10m")
+        self.inventory_interval = parse_duration(self.inventory_interval)
+        if self.inventory_interval and self.inventory_interval < 600:
+            raise ConfigError("general.inventory_interval must be 0 (never) or at least 10m")
         _range("general.min_free_mb", self.min_free_mb, 0, 1_000_000)
         _range("general.viewer_seconds_per_minute", self.viewer_seconds_per_minute, 0, 3600)
         _range("general.viewer_parallel", self.viewer_parallel, 0, 1000)
         if self.mode not in MODES:
             raise ConfigError(f"general.mode must be one of {MODES}, got {self.mode!r}")
+        from .protection import normalize
+        try:
+            self.protection = normalize(self.protection)
+        except ValueError as exc:
+            raise ConfigError(f"general.{exc}") from None
+        self.monitor_first = parse_duration(self.monitor_first)
+        _range("general.monitor_first", self.monitor_first, 60, 30 * 86400)
         if self.profile not in ("auto", "full", "lite"):
             raise ConfigError("general.profile must be auto, full or lite")
         if self.log_level.lower() not in LOG_LEVELS:
@@ -215,9 +230,20 @@ class BehaviorConfig:
     secret_probe_limit: int = 5
     secret_probe_window: Any = "60s"  # noqa: S105 - a time window, not a secret
     secret_probe_score: int = 92
+    # Exploit scanning: one address whose requests match a signature on this many *different* paths within the
+    # window is banned (each probe alone only reaches review). A source that rotates its User-Agent while probing
+    # is banned at exploit_probe_ua_limit paths (and that many User-Agents) instead. 0 turns either off.
+    exploit_probe_limit: int = 6
+    exploit_probe_window: Any = "60s"
+    exploit_probe_ua_limit: int = 3
+    exploit_probe_score: int = 92
 
     def __post_init__(self) -> None:
         self.secret_probe_window = parse_duration(self.secret_probe_window)
+        self.exploit_probe_window = parse_duration(self.exploit_probe_window)
+        _range("engine.behavior.exploit_probe_limit", self.exploit_probe_limit, 0, 10_000)
+        _range("engine.behavior.exploit_probe_ua_limit", self.exploit_probe_ua_limit, 0, 10_000)
+        _range("engine.behavior.exploit_probe_score", self.exploit_probe_score, 0, 100)
         _range("engine.behavior.secret_probe_limit", self.secret_probe_limit, 0, 10_000)
         _range("engine.behavior.secret_probe_score", self.secret_probe_score, 0, 100)
         self.portscan_window = parse_duration(self.portscan_window)
@@ -662,7 +688,7 @@ ALERT_EVENTS = ("ban", "honeypot", "auth_bruteforce", "auth_success_after_failur
                 "high_score", "intel_error", "digest", "fleet_error", "llm_budget", "runtime", "runtime_block",
                 "deception", "incident", "campaign", "patch_proposed", "dns", "cve", "playbook", "fim", "malware", "scenario",
                 "k8s_policy", "compliance", "api", "edge", "shield", "mode", "update", "dos", "autonomy", "hotpatch",
-                "storage")
+                "storage", "inventory")
 CHANNEL_TYPES = ("slack", "discord", "ntfy", "telegram", "email", "webhook")
 
 
@@ -712,7 +738,7 @@ class AlertsConfig:
         "ban", "honeypot", "auth_bruteforce", "auth_success_after_failures", "outbound", "llm_malicious",
         "intel_error", "digest", "fleet_error", "llm_budget", "runtime", "runtime_block", "deception", "incident",
         "campaign", "patch_proposed", "dns", "cve", "playbook", "fim", "malware", "scenario", "k8s_policy", "compliance", "api",
-        "edge", "shield", "mode", "update", "dos", "autonomy", "hotpatch"])
+        "edge", "shield", "mode", "update", "dos", "autonomy", "hotpatch", "inventory"])
     rate_limit_per_minute: int = 10
     channels: Any = field(default_factory=list)
 
@@ -2020,6 +2046,12 @@ def load_config(path: Optional[Union[str, Path]] = None) -> Config:
     unknown = sorted(set(raw) - top_known)
     if unknown:
         raise ConfigError(f"{p}: unknown section(s): {', '.join(unknown)}")
+    general = raw.get("general")
+    if isinstance(general, dict) and "protection" not in general:
+        # no `protection`: an older config that chose a mode keeps it; one that did not gets the default
+        raw["general"] = {**general, "protection": "custom" if "mode" in general else "monitor-then-on"}
+    elif general is None:
+        raw["general"] = {"protection": "monitor-then-on"}
     cfg = Config(**raw)
     cfg.path = str(p)
     return cfg
