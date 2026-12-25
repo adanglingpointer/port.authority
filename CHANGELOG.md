@@ -13,6 +13,7 @@ All notable changes to this project are documented here. The format follows
   asks for it first, the dashboard shows it in the header, and `sudo port-authority protection
   on|monitor|auto|off|default` sets it. `[general] mode` and `[autonomy] level` remain for the advanced as
   `protection = "custom"`, which is what an existing config.toml that sets `mode` gets. docs/protection.md
+- The README is now a short beginner path (install, the four settings, everyday commands, what it catches); every feature, command and advanced option moved to docs/reference.md.
 - Setup scan: setup records what is installed, running and listening (programs and their parents, listening
   ports and their programs, enabled services, cron jobs, packages, login accounts) as a baseline. Once a day
   the daemon alerts (`inventory`) on new listening ports, services, cron jobs, login accounts and programs
