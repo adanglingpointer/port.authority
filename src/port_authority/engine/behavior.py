@@ -149,6 +149,9 @@ class _Source:
     sweeps: Deque[float] = field(default_factory=deque)  # new connections made while sweeping many ports
     http_errors: Deque[float] = field(default_factory=deque)
     secret_probes: Deque[Tuple[float, str]] = field(default_factory=deque)
+    # requests that matched a signature: (time, path, User-Agent)
+    exploit_probes: Deque[Tuple[float, str, str]] = field(default_factory=deque)
+    flood_reported: float = 0.0  # when this source's connection flood was last reported
 
 
 @dataclass
@@ -178,6 +181,7 @@ def _trim(dq: deque, cutoff: float, key=lambda item: item) -> None:
 
 class BehaviorTracker:
     WARMUP = 200  # samples per port before payload-size anomalies are scored
+    FLOOD_REPORT_INTERVAL = 60.0  # seconds between two "connection flood" reports for one source
 
     def __init__(self, cfg: BehaviorConfig) -> None:
         self.cfg = cfg
@@ -231,8 +235,16 @@ class BehaviorTracker:
             reasons.append(f"port sweep: {sweeps} connections across {distinct}+ ports, over and over, in "
                            f"{self.cfg.portscan_sweep_window}s")
         if conn_count >= self.cfg.conn_rate_limit:
-            score = max(score, 80)
-            reasons.append(f"connection flood: {conn_count} new connections in {self.cfg.conn_rate_window}s")
+            # Reported once per source per FLOOD_REPORT_INTERVAL, not for every connection past the limit: one
+            # source opening 306 connections to :8443 in 10s logged 29 identical events in the same second
+            # (live decoy, 25 Dec 2026). A flood still scores below the block threshold, so nothing is lost.
+            with self._lock:
+                due = now - src.flood_reported >= max(self.FLOOD_REPORT_INTERVAL, self.cfg.conn_rate_window)
+                if due:
+                    src.flood_reported = now
+            if due:
+                score = max(score, 80)
+                reasons.append(f"connection flood: {conn_count} new connections in {self.cfg.conn_rate_window}s")
         return score, reasons
 
     def observe_http(self, ip: str, status: Optional[int], now: Optional[float] = None) -> Result:
@@ -275,6 +287,39 @@ class BehaviorTracker:
                 f"secret-file harvesting: {len(distinct)} different secret/config files in "
                 f"{self.cfg.secret_probe_window}s ({shown})"]
         return 0, []
+
+    def exploit_probe(self, ip: str, target: Optional[str], user_agent: str = "",
+                      now: Optional[float] = None) -> Result:
+        """Count the different paths of one source's requests that matched a signature. Each probe alone scores in
+        the review band (a sensitive file, a webshell name, an appliance exploit path: 65-85), so a scanner that
+        tries a dozen of them is never banned for any one. *exploit_probe_limit* different paths in the window is
+        a scanner. A source that also changes its User-Agent from request to request (Googlebot, then Firefox,
+        then ChatGPT-User: live decoy, 25 Dec 2026) is a bot hiding what it is, and the limit drops to
+        *exploit_probe_ua_limit*."""
+        limit = self.cfg.exploit_probe_limit
+        if not self.cfg.enabled or not limit or not target:
+            return 0, []
+        path = target.split("?", 1)[0].split("#", 1)[0]
+        if "%" in path:
+            path = unquote(unquote(path))
+        now = now or time.time()
+        with self._lock:
+            src = self._source(ip)
+            src.exploit_probes.append((now, path.lower()[:200], (user_agent or "").strip().lower()[:200]))
+            _trim(src.exploit_probes, now - self.cfg.exploit_probe_window, key=lambda t: t[0])
+            while len(src.exploit_probes) > 4 * limit + 20:
+                src.exploit_probes.popleft()
+            paths = sorted({p for _, p, _ in src.exploit_probes})
+            agents = {a for _, _, a in src.exploit_probes if a}
+        rotating = self.cfg.exploit_probe_ua_limit and len(agents) >= self.cfg.exploit_probe_ua_limit
+        needed = min(limit, self.cfg.exploit_probe_ua_limit) if rotating else limit
+        if len(paths) < needed:
+            return 0, []
+        shown = ", ".join(paths[:4]) + (", ..." if len(paths) > 4 else "")
+        why = (f"exploit scanning: {len(paths)} different attack paths in {self.cfg.exploit_probe_window}s ({shown})")
+        if rotating:
+            why += f", with {len(agents)} different User-Agents"
+        return self.cfg.exploit_probe_score, [why]
 
     def _tls_flow(self, flow: Optional[tuple], dst_port: int, payload: bytes, hello: bool) -> bool:
         """True when this payload belongs to a connection that has switched to TLS in-band."""

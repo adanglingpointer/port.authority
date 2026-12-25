@@ -19,6 +19,7 @@ from dataclasses import asdict, dataclass, field, fields
 from typing import Callable, Dict, List, Optional, Tuple
 
 from .fsutil import atomic_write, load_state, need
+from .proxies import is_shared_egress
 
 log = logging.getLogger(__name__)
 
@@ -385,9 +386,12 @@ class ListManager:
 
         With ``escalate=True`` (automatic bans) and escalation enabled, repeat offenders within
         ``escalation.window`` get progressively longer bans, and after ``permanent_after``
-        offenses the address is moved to the deny list permanently.
+        offenses the address is moved to the deny list permanently. Shared egress addresses (Cloudflare WARP) are
+        never escalated: many unrelated people browse from each.
         """
         ip = normalize_ip(ip)
+        if escalate and is_shared_egress(ip):
+            escalate = False
         if ttl <= 0:
             raise ListError("ban ttl must be positive")
         if self.is_allowed(ip):

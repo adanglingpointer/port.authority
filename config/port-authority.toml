@@ -101,6 +101,9 @@ conn_rate_limit = 300       # new connections from one source...
 conn_rate_window = "10s"    # ...within this window
 http_error_limit = 40       # 4xx responses to one source (from web logs)...
 http_error_window = "60s"   # ...within this window
+exploit_probe_limit = 6     # different paths matching a signature from one source...
+exploit_probe_window = "60s"  # ...within this window: banned (exploit_probe_score = 92)
+exploit_probe_ua_limit = 3  # ...or this many paths with this many different User-Agents (bots rotating disguises)
 payload_anomaly = true      # flag binary data on plaintext ports, unusual sizes
 max_tracked_sources = 100000
 
