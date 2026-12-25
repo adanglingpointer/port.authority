@@ -49,6 +49,26 @@ All notable changes to this project are documented here. The format follows
   bare SYN's source can be forged. An uptime monitor that checks every service once a minute stays far
   below this.
 
+- Exploit scanning: a source whose requests match a signature on `exploit_probe_limit` (6) different paths
+  within `exploit_probe_window` (60s) now scores `exploit_probe_score` (92) and is banned. Each probe alone
+  (a webshell name, an appliance exploit path, a scanner User-Agent) only reaches review, so scanners that
+  tried a dozen of them were never banned. A source that changes its User-Agent from request to request while
+  probing (Googlebot, then ChatGPT-User, then Firefox: live decoy, 25 Dec 2026) is banned at
+  `exploit_probe_ua_limit` (3) paths. Behind Cloudflare it is judged by the forwarded visitor address, like
+  secret-file harvesting.
+- Rule PA-8011: the FreePBX admin page asked for by the "xfa1" recon bot (90). It asked both decoy servers for
+  /admin/config.php every hour for two days and scored 85 every time. A browser on a real FreePBX is untouched.
+
+### Fixed
+- A visitor banned on web-log evidence (the log names the real address behind Cloudflare) kept reaching the
+  site: the kernel ban never sees them, because their packets come from Cloudflare's addresses. Their requests
+  through any Cloudflare edge are now dropped too.
+- "connection flood" is reported once per source per minute instead of for every connection past the limit
+  (one source opening 306 connections in 10 seconds logged 29 identical events in the same second).
+- Bans on shared egress addresses (Cloudflare WARP, 104.28.0.0/16) are no longer escalated. Many unrelated
+  people browse from each, so the 24-hour, 7-day and then permanent bans meant for a returning attacker would
+  have shut all of them out. They are still banned for the normal duration.
+
 ### Changed
 - Kernel-level blocking by the pa-ebpf agent turns itself on: `[ebpf] block` now defaults to `"auto"`. Where
   the BPF LSM is loaded, the agent's learning period (`learn_period`, 1 hour, counted from the agent's first

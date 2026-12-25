@@ -114,9 +114,9 @@ def test_behavior_portscan_and_flood():
     for port in range(1, 12):
         score, reasons = tracker.observe_connection("203.0.113.1", port, True, now)
     assert score == 85 and "port scan" in reasons[0]
-    for _ in range(60):
-        score, reasons = tracker.observe_connection("203.0.113.2", 443, True, now)
-    assert score == 80 and any("flood" in r for r in reasons)
+    results = [tracker.observe_connection("203.0.113.2", 443, True, now) for _ in range(60)]
+    floods = [(s, r) for s, r in results if any("flood" in x for x in r)]
+    assert len(floods) == 1 and floods[0][0] == 80  # reported once, at the 50th connection
     # window expiry
     score, _ = tracker.observe_connection("203.0.113.1", 5000, True, now + 60)
     assert score == 0
