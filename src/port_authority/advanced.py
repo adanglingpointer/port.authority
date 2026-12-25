@@ -238,7 +238,7 @@ class AdvancedMixin(DaemonBase):
             elif cfg.ebpf.enabled:
                 from .sensors.ebpf import EbpfSensor
                 self.ebpf = EbpfSensor(lambda: self.cfg.ebpf, lambda: self.cfg.runtime, lambda: self.cfg.memory,
-                                       self._report_ebpf, state_dir=self.cfg.general.state_dir)
+                                       self._report_ebpf, state_dir=self.cfg.general.state_dir, mode_getter=self.mode)
                 self.ebpf.start()
                 if self.runtime_monitor is not None:
                     self.runtime_monitor.uid_superseded = self.ebpf.skip_kernel_uid_events

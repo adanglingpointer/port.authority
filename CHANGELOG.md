@@ -38,6 +38,13 @@ All notable changes to this project are documented here. The format follows
   below this.
 
 ### Changed
+- Kernel-level blocking by the pa-ebpf agent turns itself on: `[ebpf] block` now defaults to `"auto"`. Where
+  the BPF LSM is loaded, the agent's learning period (`learn_period`, 1 hour, counted from the agent's first
+  start) is over and the daemon is in selective or enforce mode, the kernel denies executable memory to
+  services that never needed it while learning (never JIT runtimes) and memory access to services from
+  anything but root-run debuggers. In monitor mode it only reports. `port-authority ebpf` says whether it is
+  active and why not. `block = false` and `port-authority reload` lift every block within `sync_interval`
+  (10 s), without a restart. `block = true` keeps its old meaning.
 - Fewer switches to flip at setup: seven local, detection-only features are now on by default. None of them
   bans, kills or quarantines anything by itself, and none contacts an outside service. Set
   `enabled = false` in a section to turn one off again.
