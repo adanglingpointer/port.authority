@@ -5,9 +5,11 @@ a failed WordPress login is an HTTP 200, a failed IMAP login is a line in `mail.
 read those logs and count matching lines per source IP in a sliding window; when a source reaches the
 threshold it is reported (and banned in enforce mode) like any other detection.
 
+Scenarios are on by default, with the packs for the applications found on this host:
+
 ```toml
 [scenarios]
-enabled = true
+enabled = true        # the default
 packs = ["auto"]      # the applications found on this host; or list them
 ```
 

@@ -81,10 +81,17 @@ cd port-authority
 sudo ./scripts/install.sh --admin "$USER"          # add --with-xdp / --with-outbound-attribution if wanted
 ```
 
+The installer ends with a few questions (`port-authority setup`): where alerts should go (email through the
+mail server on the host or your own SMTP server, Slack, Discord, ntfy, Telegram or a webhook) and which web
+access logs to read. It finds those logs itself for nginx, Apache, LiteSpeed, Plesk, cPanel, CloudPanel,
+ISPConfig, DirectAdmin, HestiaCP, CyberPanel and Virtualmin, in any combination or none. The same questions
+are on the dashboard's Setup card. [docs/setup.md](docs/setup.md)
+
 You can also install a release package: `apt install ./port-authority_*.deb`, `dnf install ./port-authority-*.rpm`, `apk add --allow-untrusted ./port-authority-*.apk`, or `pacman -U`. Alternatively, run the Docker image (see `packaging/docker/`).
 
 ```bash
-sudoedit /etc/port-authority/config.toml            # add your admin/VPN IPs to [lists] allow; enable features
+sudo port-authority setup                           # alerts and web logs (release packages: run it once)
+sudoedit /etc/port-authority/config.toml            # add your admin/VPN IPs to [lists] allow
 sudo port-authority doctor                          # check the environment
 port-authority replay /var/log/nginx/access.log     # dry run on real history before enforcing
 sudo systemctl enable --now port-authority          # Alpine: rc-update add port-authority && rc-service port-authority start
@@ -101,22 +108,12 @@ sudo port-authority mode enforce                    # when you're happy with wha
 [sensors.honeypot]
 enabled = true                 # near-zero false positives
 
-[sensors.authlog]
-enabled = true                 # SSH brute force
-
-[[sensors.weblog]]
-path = "/var/log/nginx/access.log"
-
 [intel]
 enabled = true
 feeds = ["spamhaus_drop", "firehol_level1"]
-
-[alerts]
-enabled = true
-[[alerts.channels]]
-type = "ntfy"                  # free push notifications to your phone
-topic = "pick-something-unguessable"
 ```
+
+Web logs and alert channels come from `port-authority setup`.
 
 ## Commands
 
@@ -261,9 +258,9 @@ Everything below is off by default unless noted, and documented in `config/port-
   - **On a server:** it is killed at once, then reported through `[alerts]` (kind `runtime_block`), the journal and the SSH login message (`/run/motd.d`), with the id and the commands that undo it: `port-authority runtime allow <id>` or `port-authority runtime block <id>`. `port-authority runtime list` shows recent decisions; `runtime relearn` starts learning again.
   - **Never touched:** PID 1, port.authority itself, and `protect_processes` (systemd, sshd, the display server and others), judged by the program file, so a process renaming itself `sshd` is not protected. A process is only signalled while its start time matches, so a reused PID is never hit.
   - Its connections die with it, and `[correlation]` bans the address the exploit came from. Honest limit: a one-shot command (`id`) can finish before it is caught; stopping a program before it starts needs the eBPF LSM hooks (`[ebpf]`).
-- **eBPF agent** (`[ebpf]`): included in the release packages (`/usr/lib/port-authority/pa-ebpf`); from source, `install.sh --with-ebpf`. `sudo /usr/lib/port-authority/pa-ebpf --check` shows what your kernel supports. Blocking (`block = true`) needs the BPF LSM (`lsm=...,bpf` on the kernel command line). Details in `agent/README.md`.
-- **In-memory attacks**: the kernel-event checks come with `[runtime]`. The memory scanner is `[memory]`. It learns each program's normal memory layout for `learn_period` (1h) first, then `port-authority memory` shows findings and services that need a restart after updates.
-- **Deception** (`[deception]`): run `sudo port-authority deception generate`, then `deception plant /root/.db-backup.cnf`. Reading the file or using the canary credentials (on the web or over SSH) raises a 95–98 score alert.
+- **eBPF agent** (`[ebpf]`, **on by default**; idle when the agent is not installed): included in the release packages (`/usr/lib/port-authority/pa-ebpf`); from source, `install.sh --with-ebpf`. `sudo /usr/lib/port-authority/pa-ebpf --check` shows what your kernel supports. Blocking (`block = true`) needs the BPF LSM (`lsm=...,bpf` on the kernel command line). Details in `agent/README.md`.
+- **In-memory attacks**: the kernel-event checks come with `[runtime]`. The memory scanner is `[memory]` (**on by default**; install with `--with-host-defense` to read other users' processes). It learns each program's normal memory layout for `learn_period` (1h) first, then `port-authority memory` shows findings and services that need a restart after updates.
+- **Deception** (`[deception]`, decoy URLs **on by default**): for decoy files and canary credentials, run `sudo port-authority deception generate`, then `deception plant /root/.db-backup.cnf`. Reading the file or using the canary credentials (on the web or over SSH) raises a 95–98 score alert.
 - **Correlation and campaigns** (on by default): `port-authority incidents`, `port-authority campaigns`.
 - **Virtual patches** (`[patches]`): `port-authority patch propose 123,124`, then `patch approve VP-1`. You can also write your own: `patch add 'regex' --sample 'request'`.
 - **Ask / investigate**: `ask` is admin-only because it spends tokens. `investigate` gives viewers the dossier only, and admins also get an LLM assessment.
@@ -281,8 +278,8 @@ Everything below is off by default unless noted, and documented in `config/port-
 - **Proxy hook and challenges** (`[proxy]`): [docs/proxy.md](docs/proxy.md) has configurations for nginx (tested), Caddy, Traefik, Envoy and HAProxy. `port-authority proxy snippet` prints the nginx one.
 - **OWASP CRS** (`[crs]`): `port-authority crs import <release .tar.gz URL or rules/ dir>`. What is and isn't translated, and measured numbers: [docs/rules.md](docs/rules.md).
 - **API protection** (`[api]`, needs `[proxy]`): [docs/api.md](docs/api.md).
-- **File integrity and malware** (`[fim]`, `[malware]`): [docs/fim-malware.md](docs/fim-malware.md).
-- **Scenario packs** (`[scenarios]`): `port-authority scenarios detect`, then enable. [docs/scenarios.md](docs/scenarios.md).
+- **File integrity and malware** (`[fim]`, `[malware]`, **on by default**, detection only; quarantine stays off): [docs/fim-malware.md](docs/fim-malware.md).
+- **Scenario packs** (`[scenarios]`, **on by default** for the applications found on the host): `port-authority scenarios detect` shows which. [docs/scenarios.md](docs/scenarios.md).
 - **Edge push** (`[edge]`): Cloudflare, AWS WAF, webhook. [docs/edge.md](docs/edge.md).
 - **Modes** (`[automode]`): `port-authority readiness`, `port-authority mode selective`, optional emergency enforce. [docs/modes.md](docs/modes.md).
 - **Autonomy levels** (`[autonomy]`, default manual): short bans only when the LLM and a signature agree, shadow-then-promote AI rules, auto-selective when ready, and at level `full` auto-enforce with a probation and patches of its own, applied only after the running programs were watched not to need what is switched off; every action in a ledger with undo, and a breaker that stops it when you disagree. [docs/autonomy.md](docs/autonomy.md).
@@ -300,7 +297,7 @@ Everything below is off by default unless noted, and documented in `config/port-
 
 ## Alerts, metrics, SIEM, dashboard, fleet
 
-- **Alerts:** add `[[alerts.channels]]` (slack, discord, ntfy, telegram, email, webhook). Store webhook URLs and tokens with `sudo port-authority secret set alert_secrets <name>`, then try them with `port-authority alerts test`.
+- **Alerts:** `sudo port-authority setup` (or the dashboard's Setup card) sets them up and sends a test. By hand: add `[[alerts.channels]]` (slack, discord, ntfy, telegram, email, webhook). Store webhook URLs and tokens with `sudo port-authority secret set alert_secrets <name>`, then try them with `port-authority alerts test`.
 - **Prometheus:** enable `[metrics]` and scrape `http://127.0.0.1:9877/metrics`. Import `packaging/grafana/port-authority.json` into Grafana.
 - **SIEM:** use `[[export]] type = "jsonl"` (for Filebeat/Vector) or `type = "syslog"` with `format = "cef"` (Splunk, QRadar, ArcSight, Sentinel), or `format = "ecs"` (Elastic/OpenSearch, with ATT&CK fields).
 - **Dashboard:** enable `[dashboard]`, run `port-authority dashboard login`, and open the link. For a remote server, open an SSH tunnel first: `ssh -L 9878:127.0.0.1:9878 server`.

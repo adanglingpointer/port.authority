@@ -79,7 +79,7 @@ Notes on exemptions:
 
 * The four **pa-ebpf** shields need the agent (`install.sh --with-ebpf`, or a package that ships
   `/usr/lib/port-authority/pa-ebpf`) and its systemd drop-in for the BPF capabilities. They do **not**
-  need `[ebpf] enabled = true` (the agent then runs for the shields alone) and do **not** need the BPF
+  need `[ebpf]` detection (with `[ebpf] enabled = false` the agent runs for the shields alone) and do **not** need the BPF
   LSM. Kernel: 5.8 or newer for the socket shields (unified cgroup hierarchy mounted), 5.17 or newer
   for the `OUTPUT_CHARSET` shield. They exist only while the daemon runs.
 * The **nftables** shield needs `[firewall] enabled = true`. It sits at priority -450, before the

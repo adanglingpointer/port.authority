@@ -192,6 +192,10 @@ def test_fim_baseline_changes_suid_and_persistence(tmp_path, monkeypatch):
     first = fim.scan()
     assert first["baseline_created"] and first["files"] == 2 and not reports
     (root / "app.conf").write_text("a=2\n")
+    # Same size, and on a fast runner the same timestamp tick as the baseline: a scan trusts an unchanged
+    # stat, so move the mtime on as any later edit would.
+    st = os.stat(root / "app.conf")
+    os.utime(root / "app.conf", ns=(st.st_atime_ns, st.st_mtime_ns + 2_000_000_000))
     (root / ".ssh" / "authorized_keys").write_text("ssh-ed25519 AAAA attacker\n")
     (root / "x.swp").write_text("ignored")
     os.chmod(root / "tool", 0o4755)
@@ -837,8 +841,9 @@ def test_k8s_policy_monitor_mode_never_kills_or_drops(tmp_path):
 # ----------------------------------------------------------------------------- config
 def test_new_config_sections_defaults_and_validation():
     c = Config()
-    assert not (c.crs.enabled or c.fim.enabled or c.malware.enabled or c.api.enabled or c.scenarios.enabled
-                or c.edge.enabled)
+    assert not (c.crs.enabled or c.api.enabled or c.edge.enabled)
+    # local, detection-only features are on by default; quarantine is not
+    assert c.fim.enabled and c.malware.enabled and c.scenarios.enabled and not c.malware.quarantine
     assert c.compliance.assessment and c.fim.scan_interval == 6 * 3600 and not c.kubernetes.policies
     with pytest.raises(ConfigError):
         Config(fim={"scan_interval": "1m"})

@@ -240,6 +240,80 @@
     }
   }
 
+
+  // ---------------------------------------------------------------- first-run setup (same answers as `port-authority setup`)
+  let setupFound = null;
+  async function openSetup() {
+    $("#setup").hidden = false;
+    try { setupFound = await api("setup.detect"); } catch (err) { toast(err.message); return; }
+    const ul = $("#setup-found");
+    ul.replaceChildren();
+    for (const s of setupFound.stack) ul.append(el("li", {}, s.name + " (" + s.kind + ")" + (s.note ? ": " + s.note : "")));
+    if (!setupFound.stack.length) ul.append(el("li", { class: "muted" }, "No web server, control panel, database or mail server found."));
+    const logs = $("#setup-logs");
+    logs.replaceChildren();
+    for (const w of setupFound.web_logs) {
+      logs.append(el("label", {}, el("input", { type: "checkbox", checked: "", "data-log": w.path }), " " + w.path + " ",
+        el("span", { class: "muted" }, "(" + w.app + ", " + w.files + " now)")));
+    }
+    $("#setup-logs-box").hidden = !setupFound.web_logs.length;
+    const local = setupFound.local_mail;
+    $("#setup-via-local").disabled = !local;
+    $("#setup-mta").textContent = local ? "(" + local.banner.slice(0, 60) + ")" : "(none found)";
+    if (local) $("#setup-via-local").checked = true;
+    syncSetup();
+  }
+
+  function syncSetup() {
+    const f = $("#setup-form");
+    $("#setup-smtp").hidden = f.email_via.value !== "smtp";
+    document.querySelectorAll("[data-channel]").forEach((c) => {
+      $('[data-for="' + c.dataset.channel + '"]').hidden = !c.checked;
+    });
+    if (!f.ntfy_topic.value && setupFound) {
+      const rnd = Array.from(crypto.getRandomValues(new Uint8Array(4)), (b) => b.toString(16).padStart(2, "0")).join("");
+      f.ntfy_topic.value = "pa-" + setupFound.hostname.slice(0, 20).replace(/[^A-Za-z0-9_-]/g, "") + "-" + rnd;
+    }
+  }
+
+  function setupAnswers() {
+    const f = $("#setup-form");
+    const a = { channels: [], web_logs: [] };
+    document.querySelectorAll("[data-log]").forEach((c) => { if (c.checked) a.web_logs.push(c.dataset.log); });
+    if (f.email.value.trim()) {
+      a.email = f.email.value.trim();
+      a.email_via = f.email_via.value;
+      if (a.email_via === "smtp") {
+        a.smtp = { host: f.smtp_host.value, port: f.smtp_port.value, user: f.smtp_user.value, password: f.smtp_password.value,
+                   starttls: f.smtp_port.value !== "25" };
+        a.mail_from = f.mail_from.value;
+      }
+    }
+    const on = (k) => $('[data-channel="' + k + '"]').checked;
+    for (const k of ["slack", "discord", "webhook"]) if (on(k)) a.channels.push({ type: k, url: f[k + "_url"].value });
+    if (on("ntfy")) a.channels.push({ type: "ntfy", topic: f.ntfy_topic.value, url: f.ntfy_url.value, token: f.ntfy_token.value });
+    if (on("telegram")) a.channels.push({ type: "telegram", token: f.telegram_token.value, chat_id: f.telegram_chat.value });
+    return a;
+  }
+
+  async function saveSetup(ev) {
+    ev.preventDefault();
+    const out = $("#setup-result");
+    out.textContent = "Saving…";
+    const res = await fetch("/api/setup.apply", {
+      method: "POST", credentials: "same-origin",
+      headers: { "Content-Type": "application/json", "X-CSRF-Token": session.csrf },
+      body: JSON.stringify({ answers: setupAnswers() }),
+    });
+    const data = await res.json();
+    if (!data.ok) { out.textContent = "Not saved: " + data.error; return; }
+    const tests = Object.entries(data.result.test || {}).map(([k, v]) => k + ": " + v);
+    out.textContent = "Saved. " + (tests.length ? "Test alert " + tests.join(", ") + "." : "") +
+      (data.result.notes.length ? " " + data.result.notes.join(" ") : "");
+    $("#setup-form").querySelectorAll('input[type="password"]').forEach((i) => (i.value = ""));
+    refresh();
+  }
+
   function showLogin() { $("#app").hidden = true; $("#login").hidden = false; $(".bar-right").hidden = true; }
 
   async function init() {
@@ -264,6 +338,13 @@
     }));
     $("#ban-form").addEventListener("submit", (ev) => { ev.preventDefault(); act("ban.add", { ip: ev.target.ip.value, ttl: 3600, reason: "manual (dashboard)" }); ev.target.reset(); });
     $("#list-form").addEventListener("submit", (ev) => { ev.preventDefault(); act(listKind + ".add", { network: ev.target.network.value, comment: ev.target.comment.value }); ev.target.reset(); });
+    $("#setup-open").addEventListener("click", openSetup);
+    $("#setup-close").addEventListener("click", () => { $("#setup").hidden = true; localStorage.setItem("pa-setup-later", "1"); });
+    $("#setup-form").addEventListener("change", syncSetup);
+    $("#setup-form").addEventListener("submit", saveSetup);
+    if (isAdmin() && !localStorage.getItem("pa-setup-later")) {
+      api("setup.status").then((st) => { if (!st.done && !st.channels) openSetup(); }).catch(() => {});
+    }
     refresh();
     setInterval(refresh, 10000);
   }
