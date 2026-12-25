@@ -321,6 +321,10 @@ CHECKS: List[Check] = [
           "Set [general] event_retention = \"365d\", or export events to a SIEM that keeps a year", _pa_retention, ["logging"]),
 ]
 
+from .sca_web import checks as _web_checks  # noqa: E402 - needs Check and Host from above
+
+CHECKS += _web_checks()
+
 
 def assess(host: Host, skip: Optional[List[str]] = None) -> dict:
     skipped = set(skip or [])
