@@ -6,6 +6,13 @@ All notable changes to this project are documented here. The format follows
 ## [Unreleased]
 
 ### Added
+- Web application checks in the configuration assessment (`port-authority compliance assess`, and the daily
+  run that alerts on new failures): PA-SCA-060 to 068. For PHP: one PHP-FPM user per site (no mod_php, no
+  root pools, no pools sharing `www-data`), shell-execution functions disabled, `allow_url_include` off,
+  `open_basedir` set. For web roots: nothing world-writable, and no `wp-config.php`, `.env` or similar that
+  other local users can read. For Node.js and Python: app servers not running as root, their systemd units
+  sandboxed, and Node started with `--permission`. Plesk, cPanel, Debian, RHEL, Remi and Docker PHP layouts
+  are read. docs/compliance.md
 - Runtime blocking, on by default (`[runtime] action = "block"`, enforce mode only). A runtime detection
   scoring `block_score` (90) or more freezes the process and everything it started, then kills them; the
   service that started it keeps running. The first `learn_period` (24 hours) blocks nothing and learns what
