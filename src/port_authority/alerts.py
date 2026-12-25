@@ -81,6 +81,7 @@ class AlertDispatcher:
         self._thread: Optional[threading.Thread] = None
         self.stats = {"queued": 0, "sent": 0, "failed": 0, "deduplicated": 0, "rate_limited": 0}
         self.last_error: Optional[str] = None
+        self.paused = False  # protection "off": nothing is sent (a test alert still is)
         if bus is not None:
             bus.subscribe("alert", self._on_alert)
             bus.subscribe("ban", self._on_ban)
@@ -111,6 +112,8 @@ class AlertDispatcher:
             self._on_alert("alert", alert)
 
     def _on_alert(self, topic: str, alert: dict) -> None:
+        if self.paused and alert.get("kind") != "test":
+            return  # protection = "off"
         if not self.cfg.enabled or alert.get("kind") not in self.cfg.events and alert.get("kind") != "test":
             return
         if alert.get("kind") in MERGE_KINDS and alert.get("ip"):

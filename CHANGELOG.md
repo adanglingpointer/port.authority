@@ -6,6 +6,17 @@ All notable changes to this project are documented here. The format follows
 ## [Unreleased]
 
 ### Added
+- One protection setting with four choices: **Monitor then On** (the new default: watch and learn for 24
+  hours, then turn On by itself, with an alert that says how to undo it, and stay in Monitor if any of the
+  would-be blocks were marked as false positives), **On** (enforce mode, and the AI helpers at assisted
+  autonomy), **Monitor** (block nothing, report) and **Off** (no firewall rules, no alerts). The setup wizard
+  asks for it first, the dashboard shows it in the header, and `sudo port-authority protection
+  on|monitor|auto|off|default` sets it. `[general] mode` and `[autonomy] level` remain for the advanced as
+  `protection = "custom"`, which is what an existing config.toml that sets `mode` gets. docs/protection.md
+- Setup scan: setup records what is installed, running and listening (programs and their parents, listening
+  ports and their programs, enabled services, cron jobs, packages, login accounts) as a baseline. Once a day
+  the daemon alerts (`inventory`) on new listening ports, services, cron jobs, login accounts and programs
+  running as root that no package installed. `port-authority inventory [show|check|accept|scan]`.
 - Runtime blocking, on by default (`[runtime] action = "block"`, enforce mode only). A runtime detection
   scoring `block_score` (90) or more freezes the process and everything it started, then kills them; the
   service that started it keeps running. The first `learn_period` (24 hours) blocks nothing and learns what

@@ -86,6 +86,61 @@ def _guard_self_lockout(target: str, force: bool) -> None:
 
 
 # ---------------------------------------------------------------------- renderers
+def render_protection(p: dict) -> str:
+    out = p["label"].upper() if p["setting"] != "custom" else "CUSTOM ([general] mode)"
+    if p["setting"] == "monitor-then-on":
+        if p.get("on"):
+            out += f": On since {time.strftime('%Y-%m-%d %H:%M', time.localtime(p['on_since']))}"
+        elif p.get("held_false_positives"):
+            out += f": staying in Monitor, {p['held_false_positives']} false positive(s) to look at (readiness)"
+        elif p.get("switches_on_at"):
+            out += f": monitoring, turns On in {_dur(max(0, p['switches_on_at'] - time.time()))}"
+    if p.get("mode_override"):
+        out += f"  (overridden by `port-authority mode {p['mode_override']}`)"
+    return out
+
+
+def cmd_protection(args) -> int:
+    if not args.value:
+        return _remote(args, "protection.get", render_protection)
+    if args.value in ("on", "auto", "monitor-then-on") and not args.yes and sys.stdin.isatty():
+        what = "now" if args.value == "on" else "after the monitoring period"
+        answer = input(f"port.authority will block suspicious traffic and processes {what}. Continue? [y/N] ")
+        if answer.strip().lower() not in ("y", "yes"):
+            print("aborted")
+            return 1
+    return _remote(args, "protection.set", render_protection, value=args.value)
+
+
+def render_inventory(st: dict) -> str:
+    from .inventory import render_diff
+    if not st.get("baseline_at"):
+        return "no baseline yet: run `sudo port-authority setup` or `sudo port-authority inventory accept`"
+    out = [f"baseline taken {time.strftime('%Y-%m-%d %H:%M', time.localtime(st['baseline_at']))}: {st['summary']}"]
+    changes = st.get("last_changes") or st.get("changes")
+    out.append(("new since then:\n" + render_diff(changes)) if changes else "nothing new at the last check")
+    return "\n".join(out)
+
+
+def cmd_inventory(args) -> int:
+    from . import inventory
+    if args.action == "scan":  # local and read-only: what is here now, no daemon needed
+        inv = inventory.scan()
+        if args.json:
+            print(json.dumps(inv, indent=2))
+            return 0
+        print(inventory.summary(inv))
+        for e in inv["listening"]:
+            print(f"  {e['proto']}/{e['port']:<6} {', '.join(e['addresses']):<20} {e['program'] or '?'}")
+        return 0
+    if args.action == "check":
+        return _remote(args, "inventory.check", lambda r: render_inventory(
+            {**_client(args).call("inventory.status"), "last_changes": r["changes"]}))
+    if args.action == "accept":
+        return _remote(args, "inventory.accept", lambda r: f"new baseline: {r['summary']}")
+    return _remote(args, "inventory.status", render_inventory)
+
+
 def _render_status(s: dict) -> str:
     fw, sen, ev, llm, eng = s["firewall"], s["sensors"], s["events"], s["llm"], s["engine"]
     ports = fw["ports"] if fw["ports"] == "all" else ",".join(fw["ports"])
@@ -98,6 +153,8 @@ def _render_status(s: dict) -> str:
         + (f"  ({sen['nfqueue']['error']})" if sen["nfqueue"].get("error") else "")
         + f"  packets {sen['nfqueue'].get('packets', 0)}  dropped {sen['nfqueue'].get('dropped', 0)}",
     ]
+    if s.get("protection"):
+        lines.insert(1, f"  protection  {render_protection(s['protection'])}")
     stor, disk = s.get("storage") or {}, s.get("disk") or {}
     if fw.get("ban_note"):
         lines.append(f"  !! FIREWALL {fw['ban_note']}")
@@ -863,7 +920,16 @@ def build_parser() -> argparse.ArgumentParser:
     e1.add_argument("id", type=int)
     e1.set_defaults(func=cmd_event)
 
-    mp = sp(sub, "mode", help="show or set mode: monitor | selective | enforce | default (admin to set)")
+    pp = sp(sub, "protection", help="show or set protection: on | monitor | auto (monitor, then on) | off | default")
+    pp.add_argument("value", nargs="?", choices=["on", "monitor", "auto", "monitor-then-on", "off", "custom", "default"])
+    pp.add_argument("-y", "--yes", action="store_true")
+    pp.set_defaults(func=cmd_protection)
+
+    ip = sp(sub, "inventory", help="what was installed/running/listening at setup, and what is new since")
+    ip.add_argument("action", nargs="?", default="show", choices=["show", "check", "accept", "scan"])
+    ip.set_defaults(func=cmd_inventory)
+
+    mp = sp(sub, "mode", help="advanced: monitor | selective | enforce | default (admin to set)")
     mp.add_argument("mode", nargs="?", choices=["monitor", "selective", "enforce", "default"])
     mp.add_argument("-y", "--yes", action="store_true")
     mp.set_defaults(func=cmd_mode)

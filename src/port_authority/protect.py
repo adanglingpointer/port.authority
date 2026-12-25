@@ -134,6 +134,7 @@ class ProtectMixin(DaemonBase):
                                         restore_model=self._restore_model, store=self.store,
                                         emergency=self.governor.emergency, end_emergency=self.governor.end_emergency,
                                         hotpatch=self.hotpatch, advisories=self._exploited_cves)
+        self.autonomy.level_hook = self.protection.autonomy_level  # type: ignore[attr-defined]
         self.governor.extra_emergency = self.autonomy.allows_emergency
         self.governor.on_emergency = self.autonomy.on_emergency
         self.reviewer.autonomy = self.autonomy
