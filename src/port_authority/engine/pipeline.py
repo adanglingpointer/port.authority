@@ -69,6 +69,16 @@ def forwarded_client(payload: bytes, text: Optional[str] = None) -> str:
         return "unknown"
 
 
+_USER_AGENT_HDR = re.compile(r"(?im)^user-agent:[ \t]*([^\r\n]*)")
+
+
+def user_agent_of(payload: bytes, text: Optional[str] = None) -> str:
+    """The User-Agent header of an HTTP request (raw packet or web-log line), or ""."""
+    head = text if text is not None else payload[:4096].decode("latin-1", "replace")
+    m = _USER_AGENT_HDR.search(head.split("\r\n\r\n", 1)[0])
+    return m.group(1).strip() if m else ""
+
+
 @dataclass
 class Observation:
     sensor: str  # nfqueue | weblog | honeypot | authlog | outbound | analyze | replay
@@ -177,7 +187,7 @@ class Pipeline:
         self._unproven: OrderedDict[str, float] = OrderedDict()
         self._unproven_lock = threading.Lock()
         # visitors behind a trusted proxy caught harvesting: source key -> until (see _proxied_visitor)
-        self._proxied_caught: OrderedDict[str, float] = OrderedDict()
+        self._proxied_caught: OrderedDict[str, Tuple[float, str]] = OrderedDict()
         self.bus = bus
         self.feedback = feedback
         self.geo_lookup = geo_lookup
@@ -334,21 +344,31 @@ class Pipeline:
         now = obs.ts or time.time()
         key = self.lists.source_key(client)
         with self._unproven_lock:
-            until = self._proxied_caught.get(key)
-        if until is not None and until > now:
+            caught = self._proxied_caught.get(key)
+        if caught is not None and caught[0] > now:
             return self.cfg.engine.block_threshold + 2, [
-                f"visitor {client} (via {obs.via_proxy}) was caught harvesting secret files earlier: request dropped"]
+                f"visitor {client} (via {obs.via_proxy}) was caught {caught[1]} earlier: request dropped"]
+        if self.lists.is_banned(client):
+            # Banned on other evidence (the web log names the visitor, the ban is on its address): the kernel ban
+            # never sees this visitor, whose packets come from the proxy's addresses, so drop them here.
+            return self.cfg.engine.block_threshold + 2, [
+                f"visitor {client} (via {obs.via_proxy}) is banned: request dropped"]
         if not content.target:
             return 0, []
-        s, r = self.behavior.secret_probe("proxied-" + key.replace(":", "_"), content.target, now)
+        visitor = "proxied-" + key.replace(":", "_")
+        found = [(self.behavior.secret_probe(visitor, content.target, now), "secret-file harvesting",
+                  "harvesting secret files")]
+        if content.matches:
+            found.append((self.behavior.exploit_probe(visitor, content.target, user_agent_of(obs.payload, obs.text),
+                                                      now), "exploit scanning", "scanning for exploits"))
+        (s, r), label, what = max(found, key=lambda f: f[0][0])
         if s >= self.cfg.engine.block_threshold:
             with self._unproven_lock:
-                self._proxied_caught[key] = now + PROXIED_VISITOR_HOLD
+                self._proxied_caught[key] = (now + PROXIED_VISITOR_HOLD, what)
                 self._proxied_caught.move_to_end(key)
                 while len(self._proxied_caught) > 10000:
                     self._proxied_caught.popitem(last=False)
-            r = [x.replace("secret-file harvesting:", f"secret-file harvesting by visitor {client} (via {obs.via_proxy}):", 1)
-                 for x in r]
+            r = [x.replace(f"{label}:", f"{label} by visitor {client} (via {obs.via_proxy}):", 1) for x in r]
         return s, r
 
     def evaluate(self, obs: Observation) -> Decision:
@@ -383,6 +403,11 @@ class Pipeline:
                 s, r = self.behavior.secret_probe(obs.src_ip, content.target, obs.ts)
                 scores.append(s)
                 reasons += r
+                if content.matches:
+                    s, r = self.behavior.exploit_probe(obs.src_ip, content.target,
+                                                       user_agent_of(obs.payload, obs.text), obs.ts)
+                    scores.append(s)
+                    reasons += r
             elif obs.direction == "in" and obs.shared_address and obs.sensor == "nfqueue":
                 s, r = self._proxied_visitor(obs, content)
                 scores.append(s)

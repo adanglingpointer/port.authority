@@ -36,6 +36,24 @@ CLOUDFLARE_RANGES = (
 )
 NAMED_RANGES = {"cloudflare": CLOUDFLARE_RANGES}
 
+# Shared egress: addresses that many unrelated people browse from at once (Cloudflare's WARP and Zero Trust
+# egress). A bot on one of them is banned like anyone else, but its ban is never escalated: the next person on
+# that address is someone else, and escalation would end in a permanent deny for all of them. Live decoy,
+# 25 Dec 2026: one secret-file harvester rotated through a dozen 104.28.x addresses in an hour.
+SHARED_EGRESS_RANGES = ("104.28.0.0/16",)
+_SHARED_EGRESS = tuple(ipaddress.ip_network(n) for n in SHARED_EGRESS_RANGES)
+
+
+def is_shared_egress(ip: str) -> bool:
+    try:
+        addr = ipaddress.ip_address(ip)
+    except ValueError:
+        return False
+    mapped = getattr(addr, "ipv4_mapped", None)
+    if mapped is not None:
+        addr = mapped
+    return any(addr.version == net.version and addr in net for net in _SHARED_EGRESS)
+
 # what a forwarded-address field holds when the header was absent
 _EMPTY = {"", "-", "unknown"}
 

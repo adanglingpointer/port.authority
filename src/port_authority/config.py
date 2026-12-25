@@ -230,9 +230,20 @@ class BehaviorConfig:
     secret_probe_limit: int = 5
     secret_probe_window: Any = "60s"  # noqa: S105 - a time window, not a secret
     secret_probe_score: int = 92
+    # Exploit scanning: one address whose requests match a signature on this many *different* paths within the
+    # window is banned (each probe alone only reaches review). A source that rotates its User-Agent while probing
+    # is banned at exploit_probe_ua_limit paths (and that many User-Agents) instead. 0 turns either off.
+    exploit_probe_limit: int = 6
+    exploit_probe_window: Any = "60s"
+    exploit_probe_ua_limit: int = 3
+    exploit_probe_score: int = 92
 
     def __post_init__(self) -> None:
         self.secret_probe_window = parse_duration(self.secret_probe_window)
+        self.exploit_probe_window = parse_duration(self.exploit_probe_window)
+        _range("engine.behavior.exploit_probe_limit", self.exploit_probe_limit, 0, 10_000)
+        _range("engine.behavior.exploit_probe_ua_limit", self.exploit_probe_ua_limit, 0, 10_000)
+        _range("engine.behavior.exploit_probe_score", self.exploit_probe_score, 0, 100)
         _range("engine.behavior.secret_probe_limit", self.secret_probe_limit, 0, 10_000)
         _range("engine.behavior.secret_probe_score", self.secret_probe_score, 0, 100)
         self.portscan_window = parse_duration(self.portscan_window)
