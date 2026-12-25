@@ -137,6 +137,7 @@ def test_auto_blocking_waits_for_the_lsm_learning_and_mode(tmp_path):
     assert cfg[0].block == "auto"                                     # the default
     s = EbpfSensor(lambda: cfg[0], lambda: rcfg, lambda: MemoryConfig(), lambda *a: None, state_dir=str(tmp_path),
                    proc_root=str(root), clock=lambda: now[0], mode_getter=lambda: mode[0])
+    s.kernel_release = "6.8.0-45-generic"
     s.ready = {"blocking": False, "bpf_lsm": False}
     s.learn_until = now[0] + 60
     assert s.block_state() == (False, "BPF LSM not loaded (add bpf to lsm= on the kernel command line)")
@@ -243,3 +244,16 @@ def test_status_says_whether_kernel_blocking_is_on_and_how_to_stop_it():
     assert "kernel blocking: ACTIVE" in on and "block = false" in on
     off = render_ebpf({**base, "blocking": False, "block_state": "monitor mode: reporting only"})
     assert "not active, monitor mode" in off and "turn off" not in off
+
+
+
+def test_auto_blocking_says_why_on_an_old_kernel_or_without_the_agent(tmp_path):
+    from port_authority.sensors.ebpf import kernel_without_bpf_lsm
+    assert "needs Linux 5.7" in kernel_without_bpf_lsm("5.4.0-216-generic")
+    assert kernel_without_bpf_lsm("5.15.0-1-generic") is None and kernel_without_bpf_lsm("6.1.0") is None
+    s, _ = sensor(tmp_path)
+    s.kernel_release = "5.4.0-216-generic"
+    assert s.block_state()[1].startswith("kernel 5.4.0-216-generic has no BPF LSM")
+    s.kernel_release = "6.8.0"
+    s.error = "pa-ebpf could not start: operation not permitted"
+    assert s.block_state() == (False, "agent not running: pa-ebpf could not start: operation not permitted")

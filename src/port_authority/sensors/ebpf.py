@@ -108,6 +108,14 @@ def _not_permitted(error: Optional[str]) -> bool:
     return "operation not permitted" in e or "permission denied" in e
 
 
+def kernel_without_bpf_lsm(release: str) -> Optional[str]:
+    """Why this kernel can never block (the BPF LSM arrived in Linux 5.7), or None."""
+    m = re.match(r"(\d+)\.(\d+)", release or "")
+    if m and (int(m.group(1)), int(m.group(2))) < (5, 7):
+        return f"kernel {release} has no BPF LSM (it needs Linux 5.7 or newer); detection still works"
+    return None
+
+
 class EbpfSensor:
     def __init__(self, cfg_getter: Callable[[], EbpfConfig], runtime_cfg_getter: Callable[[], RuntimeConfig],
                  memory_cfg_getter: Callable[[], MemoryConfig], report: Callable[[ProcInfo, int, str], None],
@@ -116,6 +124,7 @@ class EbpfSensor:
                  shields_only: bool = False, mode_getter: Callable[[], str] = lambda: "enforce") -> None:
         self._cfg = cfg_getter
         self._mode = mode_getter  # the daemon mode: block = "auto" only blocks in selective/enforce
+        self.kernel_release = os.uname().release
         self.shields_only = shields_only  # run the agent for the CVE shields only (no detection hooks)
         self.on_shield: Optional[Callable[[dict], None]] = None
         self.on_ready: List[Callable[[], None]] = []
@@ -205,6 +214,11 @@ class EbpfSensor:
         cfg = self.cfg
         if cfg.block is False:
             return False, "off ([ebpf] block = false)"
+        too_old = kernel_without_bpf_lsm(self.kernel_release)
+        if too_old:
+            return False, too_old
+        if self.ready is None and self.error:
+            return False, f"agent not running: {self.error}"
         if not (self.ready and self.ready.get("blocking")):
             if self.ready is not None and not self.ready.get("bpf_lsm", True):
                 return False, "BPF LSM not loaded (add bpf to lsm= on the kernel command line)"

@@ -44,7 +44,11 @@ All notable changes to this project are documented here. The format follows
   services that never needed it while learning (never JIT runtimes) and memory access to services from
   anything but root-run debuggers. In monitor mode it only reports. `port-authority ebpf` says whether it is
   active and why not. `block = false` and `port-authority reload` lift every block within `sync_interval`
-  (10 s), without a restart. `block = true` keeps its old meaning.
+  (10 s), without a restart. `block = true` keeps its old meaning. On a kernel before 5.7 (no BPF LSM) or
+  when the agent cannot start, the status says so instead of "unavailable".
+- Docker compose file: the pa-ebpf agent's capabilities (`BPF`, `PERFMON`, `SYS_RESOURCE`) and
+  `memlock: -1`, which kernels before 5.11 need for eBPF maps. Without them the agent did not start in
+  the container. Kernels before 5.8 need `SYS_ADMIN` instead (see the comment in the file).
 - Fewer switches to flip at setup: seven local, detection-only features are now on by default. None of them
   bans, kills or quarantines anything by itself, and none contacts an outside service. Set
   `enabled = false` in a section to turn one off again.
