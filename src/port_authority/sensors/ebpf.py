@@ -48,11 +48,14 @@ import stat
 import subprocess
 import threading
 import time
-from typing import Callable, Dict, List, Optional, Set, Tuple
+from typing import TYPE_CHECKING, Callable, Dict, List, Optional, Set, Tuple
 
 from ..config import EbpfConfig, MemoryConfig, RuntimeConfig
 from .runtime import ProcInfo, read_proc
 from ..fsutil import atomic_write_json, load_state, need, need_all
+
+if TYPE_CHECKING:  # pragma: no cover
+    from ..sites import SiteTable
 
 log = logging.getLogger(__name__)
 
@@ -153,7 +156,7 @@ class EbpfSensor:
         self._dirty = False
         self.host_root = host_root
         self._daemon_cfg = daemon_cfg_getter
-        self.sites = None  # sites.SiteTable, looked up every site_refresh
+        self.sites: Optional[SiteTable] = None  # looked up every site_refresh
         self._sites_at = 0.0
         self._sites_sent: Optional[dict] = None
         self._load()
@@ -317,14 +320,15 @@ class EbpfSensor:
             return False
         cfg = self.cfg
         now = self.clock()
-        if force or self.sites is None or now - self._sites_at >= cfg.site_refresh:
+        table = self.sites
+        if force or table is None or now - self._sites_at >= cfg.site_refresh:
             from ..sca import Host
             from ..sites import discover
             daemon_cfg = self._daemon_cfg() if self._daemon_cfg is not None else None
-            self.sites = discover(Host(self.host_root, daemon_cfg=daemon_cfg), cfg.sites, cfg.site_shared)
+            table = self.sites = discover(Host(self.host_root, daemon_cfg=daemon_cfg), cfg.sites, cfg.site_shared)
             self._sites_at = now
         mode = self.site_mode()[0]
-        cmd = self.sites.agent_command(mode, cfg.site_allow)
+        cmd = table.agent_command(mode, cfg.site_allow)
         if not force and cmd == self._sites_sent:
             return False
         self.send(cmd)
