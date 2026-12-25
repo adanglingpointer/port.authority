@@ -11,6 +11,8 @@
 //	{"op":"unwatch","pid":1234}
 //	{"op":"prefixes","list":["/etc/shadow","/root/"]}
 //	{"op":"debuggers","list":["gdb","strace"]}
+//	{"op":"sites","site_uids":{"1001":1},"roots":[{"path":"/var/www/vhosts/a.com/","site":1}],"pairs":[[1,2]],"mode":1}
+//	                                      site boundaries: mode 0 off, 1 report, 2 block (needs pa_lsm_file_open)
 //	{"op":"stats"}
 package main
 
@@ -39,7 +41,7 @@ var version = "0.1.1"
 
 var eventNames = map[uint32]string{
 	1: "execmem", 2: "memaccess", 3: "creds", 4: "file", 5: "connect", 6: "blocked_execmem", 7: "blocked_inject",
-	8: "shield",
+	8: "shield", 9: "site", 10: "blocked_site",
 }
 
 // shieldIDs maps shield names (as used by the daemon) to the ids in bpf/pa.bpf.c.
@@ -76,6 +78,8 @@ type agent struct {
 	outMu   sync.Mutex
 	events  atomic.Uint64
 	dropped atomic.Uint64
+	// siteBlocking: pa_lsm_file_open is attached, so site mode 2 can refuse opens
+	siteBlocking bool
 }
 
 func (a *agent) send(v map[string]any) {
@@ -252,6 +256,13 @@ func (l *loader) attach(block, shieldsOnly bool) (links []link.Link, status map[
 		}
 	}
 	if block {
+		// Attached on its own: a kernel that refuses it must not lose the other blocks.
+		lsmAttach := func(p *ebpf.Program) (link.Link, error) { return link.AttachLSM(link.LSMOptions{Program: p}) }
+		if err := add("pa_lsm_file_open", lsmAttach); err != nil {
+			status["pa_lsm_file_open"] = "unavailable: " + err.Error()
+		} else {
+			status["pa_lsm_file_open"] = "lsm"
+		}
 		blocking = true
 		for _, name := range lsmPrograms {
 			lsmAttach := func(p *ebpf.Program) (link.Link, error) { return link.AttachLSM(link.LSMOptions{Program: p}) }
@@ -376,6 +387,7 @@ func (a *agent) run(block, shieldsOnly bool) error {
 	a.coll = l.maps
 	lsm := bpfLSMActive()
 	links, status, blocking := l.attach(block && lsm, shieldsOnly)
+	a.siteBlocking = status["pa_lsm_file_open"] == "lsm"
 	defer func() {
 		for _, lk := range links {
 			lk.Close()
@@ -465,6 +477,8 @@ func (a *agent) describe(ev *paEvent) map[string]any {
 		m["old_uid"], m["new_uid"], m["new_euid"] = ev.OldUid, ev.NewUid, ev.NewEuid
 	case 4:
 		m["path"], m["write"] = cstr(ev.Path[:]), ev.Flags&1 == 1
+	case 9, 10:
+		m["path"], m["site"], m["other_site"], m["write"] = cstr(ev.Path[:]), ev.Target, ev.Flags, ev.Len == 1
 	case 8:
 		m["shield"], m["blocked"], m["unchecked"], m["userns_level"] = shieldName(ev.Flags), ev.Prot == 1, ev.Prot == 2, ev.Target
 	case 5:
@@ -487,6 +501,16 @@ type command struct {
 	Modes   map[string]uint32 `json:"modes"`   // shields: name -> 0 off, 1 count, 2 block
 	Uids    []uint32          `json:"uids"`    // shields: exempt real user ids
 	Cgroups []uint64          `json:"cgroups"` // shields: exempt cgroup (v2) ids
+	// sites: real uid -> site id, folder prefixes -> owning site (0 = shared), allowed (own, other) pairs
+	SiteUids map[string]uint32 `json:"site_uids"`
+	Roots    []siteRoot        `json:"roots"`
+	Pairs    [][2]uint32       `json:"pairs"`
+	Mode     uint32            `json:"mode"`
+}
+
+type siteRoot struct {
+	Path string `json:"path"`
+	Site uint32 `json:"site"`
 }
 
 func (a *agent) control(r *os.File) {
@@ -514,6 +538,8 @@ func (a *agent) control(r *os.File) {
 			err = a.setDebuggers(c.List)
 		case "shields":
 			err = a.setShields(c)
+		case "sites":
+			err = a.setSites(c)
 		case "stats":
 			n := 0
 			var k, v uint32
@@ -528,6 +554,20 @@ func (a *agent) control(r *os.File) {
 		if err != nil {
 			a.send(map[string]any{"type": "error", "op": c.Op, "error": err.Error()})
 		}
+	}
+}
+
+// clearMap deletes every entry of a map.
+func clearMap[K any, V any](m *ebpf.Map) {
+	var k K
+	var v V
+	var keys []K
+	it := m.Iterate()
+	for it.Next(&k, &v) {
+		keys = append(keys, k)
+	}
+	for _, key := range keys {
+		_ = m.Delete(key)
 	}
 }
 
@@ -569,6 +609,72 @@ func (a *agent) setShields(c command) error {
 		return err
 	}
 	return replaceKeys(a.coll.Maps["shield_cgroups"], c.Cgroups)
+}
+
+// siteKeyLen matches SITE_KEY_LEN in bpf/pa.bpf.c.
+const siteKeyLen = 128
+
+type siteKey struct {
+	Prefixlen uint32
+	Data      [siteKeyLen]byte
+}
+
+func newSiteKey(path string) (siteKey, error) {
+	var k siteKey
+	if len(path) == 0 || path[0] != '/' || path[len(path)-1] != '/' {
+		return k, fmt.Errorf("site folder must be absolute and end in /: %q", path)
+	}
+	if len(path) > siteKeyLen {
+		return k, fmt.Errorf("site folder too long (max %d bytes): %s", siteKeyLen, path)
+	}
+	k.Prefixlen = uint32(len(path) * 8)
+	copy(k.Data[:], path)
+	return k, nil
+}
+
+// setSites replaces the site maps. The mode is switched off first and set last, so the kernel never judges
+// against a half-written table.
+func (a *agent) setSites(c command) error {
+	if c.Mode > 2 {
+		return fmt.Errorf("site mode must be 0, 1 or 2, got %d", c.Mode)
+	}
+	if c.Mode == 2 && !a.siteBlocking {
+		return fmt.Errorf("site blocking needs pa_lsm_file_open (start with --block where the BPF LSM is active)")
+	}
+	modeMap, uids, roots, pairs := a.coll.Maps["site_mode"], a.coll.Maps["site_uids"], a.coll.Maps["site_roots"], a.coll.Maps["site_pairs"]
+	if err := modeMap.Put(uint32(0), uint32(0)); err != nil {
+		return err
+	}
+	clearMap[uint32, uint32](uids)
+	clearMap[siteKey, uint32](roots)
+	clearMap[uint64, uint8](pairs)
+	for uidStr, site := range c.SiteUids {
+		var uid uint32
+		if _, err := fmt.Sscanf(uidStr, "%d", &uid); err != nil || site == 0 {
+			return fmt.Errorf("bad site uid entry %q -> %d", uidStr, site)
+		}
+		if err := uids.Put(uid, site); err != nil {
+			return err
+		}
+	}
+	for _, r := range c.Roots {
+		k, err := newSiteKey(r.Path)
+		if err != nil {
+			return err
+		}
+		if err := roots.Put(k, r.Site); err != nil {
+			return fmt.Errorf("site folder %s: %w", r.Path, err)
+		}
+	}
+	for _, p := range c.Pairs {
+		if err := pairs.Put(uint64(p[0])<<32|uint64(p[1]), uint8(1)); err != nil {
+			return err
+		}
+	}
+	if len(c.SiteUids) == 0 {
+		return nil // nothing to judge: stay off
+	}
+	return modeMap.Put(uint32(0), c.Mode)
 }
 
 func (a *agent) setPrefixes(list []string) error {

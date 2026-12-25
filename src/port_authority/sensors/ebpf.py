@@ -18,6 +18,8 @@ a non-root task made root by                 ``creds_score`` (95): kernel exploi
 a service opens a sensitive file it never    ``file_score`` (85); ``persistence_score`` (90)
 opened while learning                         when opened for writing
 a service connects somewhere new             ``connect_score`` (70)
+a site's process opens a file in another     ``site_score`` (90): one hacked site reading or
+site's folders                                planting files in its neighbours (sites.py)
 ===========================================  ====================================================
 
 With kernel blocking on and the BPF LSM active, the kernel *denies* executable anonymous/memfd
@@ -122,7 +124,8 @@ class EbpfSensor:
                  memory_cfg_getter: Callable[[], MemoryConfig], report: Callable[[ProcInfo, int, str], None],
                  state_dir: Optional[str] = None, popen: Callable = subprocess.Popen,
                  clock: Callable[[], float] = time.time, proc_root: str = "/proc",
-                 shields_only: bool = False, mode_getter: Callable[[], str] = lambda: "enforce") -> None:
+                 shields_only: bool = False, mode_getter: Callable[[], str] = lambda: "enforce",
+                 host_root: str = "/", daemon_cfg_getter: Optional[Callable[[], object]] = None) -> None:
         self._cfg = cfg_getter
         self._mode = mode_getter  # the daemon mode: block = "auto" only blocks in selective/enforce
         self.kernel_release = os.uname().release
@@ -148,6 +151,11 @@ class EbpfSensor:
         self._lock = threading.Lock()
         self._stop = threading.Event()
         self._dirty = False
+        self.host_root = host_root
+        self._daemon_cfg = daemon_cfg_getter
+        self.sites = None  # sites.SiteTable, looked up every site_refresh
+        self._sites_at = 0.0
+        self._sites_sent: Optional[dict] = None
         self._load()
 
     @property
@@ -287,6 +295,42 @@ class EbpfSensor:
         self.watched = want
         return changes
 
+    # ------------------------------------------------------------------ site boundaries
+    def site_mode(self) -> Tuple[int, str]:
+        """(0 off / 1 report / 2 block, why)."""
+        cfg = self.cfg
+        if not cfg.site_boundaries:
+            return 0, "off ([ebpf] site_boundaries = false)"
+        if not cfg.site_block:
+            return 1, "reporting (set [ebpf] site_block = true to refuse crossings)"
+        hook = ((self.ready or {}).get("hooks") or {}).get("pa_lsm_file_open", "")
+        if hook != "lsm":
+            return 1, "reporting: site blocking needs the BPF LSM (" + (hook or "pa_lsm_file_open not loaded") + ")"
+        blocking, why = self.block_state()
+        if not blocking:
+            return 1, f"reporting: kernel blocking is not active ({why})"
+        return 2, "blocking"
+
+    def sync_sites(self, force: bool = False) -> bool:
+        """Look the sites up again when due and send the table to the agent if it changed."""
+        if self.shields_only or self.proc is None:
+            return False
+        cfg = self.cfg
+        now = self.clock()
+        if force or self.sites is None or now - self._sites_at >= cfg.site_refresh:
+            from ..sca import Host
+            from ..sites import discover
+            daemon_cfg = self._daemon_cfg() if self._daemon_cfg is not None else None
+            self.sites = discover(Host(self.host_root, daemon_cfg=daemon_cfg), cfg.sites, cfg.site_shared)
+            self._sites_at = now
+        mode = self.site_mode()[0]
+        cmd = self.sites.agent_command(mode, cfg.site_allow)
+        if not force and cmd == self._sites_sent:
+            return False
+        self.send(cmd)
+        self._sites_sent = cmd
+        return True
+
     # ------------------------------------------------------------------ agent process
     def send(self, obj: dict) -> None:
         if self.proc is None or self.proc.stdin is None:
@@ -327,6 +371,10 @@ class EbpfSensor:
         if not self.shields_only:
             self.send({"op": "prefixes", "list": list(self.cfg.sensitive_paths)})
             self.send({"op": "debuggers", "list": [d[:15] for d in self._rcfg().debuggers if "*" not in d]})
+            try:
+                self.sync_sites(force=True)
+            except Exception:  # noqa: BLE001 - a site lookup problem must not stop the agent
+                log.exception("pa-ebpf: site lookup failed")
         for callback in list(self.on_ready):
             callback()
         found = msg.get("hooks")
@@ -384,6 +432,7 @@ class EbpfSensor:
             try:
                 if not self.shields_only:
                     self.sync()
+                    self.sync_sites()
                     self.save()
             except Exception:  # noqa: BLE001
                 log.exception("pa-ebpf sync failed")
@@ -494,6 +543,18 @@ class EbpfSensor:
             self._flag(info, (prog, "connect", dest), cfg.connect_score,
                        f"unusual connection: {info.describe()} connected to {ev.get('addr')}:{ev.get('port')}, a "
                        f"destination {prog} never used while learning")
+        elif kind in ("site", "blocked_site"):
+            table = self.sites
+            own = table.name_of(int(ev.get("site") or 0)) if table else f"site {ev.get('site')}"
+            other = table.name_of(int(ev.get("other_site") or 0)) if table else f"site {ev.get('other_site')}"
+            blocked = kind == "blocked_site"
+            if blocked:
+                self.stats["blocked"] += 1
+            what = "write to" if ev.get("write") else "read"
+            verb = f"was refused a {what}" if blocked else ("wrote to" if ev.get("write") else "opened")
+            self._flag(info, (info.pid, kind, ev.get("other_site"), ev.get("write")), cfg.site_score,
+                       f"{'BLOCKED ' if blocked else ''}cross-site file access: {info.describe()} of site {own} "
+                       f"{verb} {ev.get('path')}, which belongs to site {other}")
         elif kind in ("blocked_execmem", "blocked_inject"):
             self.stats["blocked"] += 1
             if kind == "blocked_execmem":
@@ -514,7 +575,18 @@ class EbpfSensor:
                 "learning_until": self.learn_until if self.learning else None,
                 "hooks": hooks, "watched": sum(1 for f in self.watched.values() if f & F_WATCH),
                 "protected": len(self.watched),
-                "blocking_execmem": sum(1 for f in self.watched.values() if f & F_BLOCK_EXECMEM), **self.stats}
+                "blocking_execmem": sum(1 for f in self.watched.values() if f & F_BLOCK_EXECMEM),
+                "sites": len(self.sites.sites) if self.sites else 0, "site_state": self.site_mode()[1], **self.stats}
+
+    def sites_report(self) -> dict:
+        table = self.sites
+        if table is None:
+            from ..sca import Host
+            from ..sites import discover
+            daemon_cfg = self._daemon_cfg() if self._daemon_cfg is not None else None
+            table = discover(Host(self.host_root, daemon_cfg=daemon_cfg), self.cfg.sites, self.cfg.site_shared)
+        return {"state": self.site_mode()[1], "sites": table.summary(), "shared": table.shared,
+                "skipped": table.skipped, "allow": list(self.cfg.site_allow)}
 
     def skip_kernel_uid_events(self) -> bool:
         """The commit_creds hook supersedes the proc-connector uid check (no double alerts)."""
