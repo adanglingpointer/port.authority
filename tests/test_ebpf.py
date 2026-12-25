@@ -248,12 +248,13 @@ def test_status_says_whether_kernel_blocking_is_on_and_how_to_stop_it():
 
 
 def test_auto_blocking_says_why_on_an_old_kernel_or_without_the_agent(tmp_path):
-    from port_authority.sensors.ebpf import kernel_without_bpf_lsm
-    assert "needs Linux 5.7" in kernel_without_bpf_lsm("5.4.0-216-generic")
-    assert kernel_without_bpf_lsm("5.15.0-1-generic") is None and kernel_without_bpf_lsm("6.1.0") is None
+    from port_authority.sensors.ebpf import kernel_too_old
+    # the agent's ring buffer needs 5.8: below that it cannot load at all (found on a 5.4 server)
+    assert kernel_too_old("5.4.0-216-generic") == "the eBPF agent needs Linux 5.8 or newer (kernel 5.4.0-216-generic)"
+    assert kernel_too_old("5.7.19") and kernel_too_old("5.8.0") is None and kernel_too_old("6.1.0") is None
     s, _ = sensor(tmp_path)
     s.kernel_release = "5.4.0-216-generic"
-    assert s.block_state()[1].startswith("kernel 5.4.0-216-generic has no BPF LSM")
+    assert s.block_state()[1].startswith("the eBPF agent needs Linux 5.8")
     s.kernel_release = "6.8.0"
     s.error = "pa-ebpf could not start: operation not permitted"
     assert s.block_state() == (False, "agent not running: pa-ebpf could not start: operation not permitted")

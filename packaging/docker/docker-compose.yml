@@ -11,8 +11,8 @@ services:
     container_name: port-authority
     network_mode: host          # must see and filter the host's traffic
     pid: host                   # runtime exploit detection (on by default) watches the host's processes
-    # NET_*: the firewall and packet sensor. BPF, PERFMON, SYS_RESOURCE: the pa-ebpf agent (kernel 5.8+; on an older
-    # kernel, which knows neither BPF nor PERFMON, add SYS_ADMIN instead, or set [ebpf] enabled = false).
+    # NET_*: the firewall and packet sensor. BPF, PERFMON, SYS_RESOURCE: the pa-ebpf agent, which needs Linux 5.8+
+    # (on an older kernel it stays off by itself and the other sensors work as usual).
     cap_add: [NET_ADMIN, NET_RAW, NET_BIND_SERVICE, BPF, PERFMON, SYS_RESOURCE]
     ulimits:
       memlock: -1               # kernels before 5.11 charge eBPF maps to the locked-memory limit

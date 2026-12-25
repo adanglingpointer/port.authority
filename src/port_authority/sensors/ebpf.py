@@ -108,11 +108,12 @@ def _not_permitted(error: Optional[str]) -> bool:
     return "operation not permitted" in e or "permission denied" in e
 
 
-def kernel_without_bpf_lsm(release: str) -> Optional[str]:
-    """Why this kernel can never block (the BPF LSM arrived in Linux 5.7), or None."""
+def kernel_too_old(release: str) -> Optional[str]:
+    """Why the agent cannot run on this kernel at all, or None. Its event map is a BPF ring buffer, which
+    arrived in Linux 5.8 (the BPF LSM, for blocking, in 5.7)."""
     m = re.match(r"(\d+)\.(\d+)", release or "")
-    if m and (int(m.group(1)), int(m.group(2))) < (5, 7):
-        return f"kernel {release} has no BPF LSM (it needs Linux 5.7 or newer); detection still works"
+    if m and (int(m.group(1)), int(m.group(2))) < (5, 8):
+        return f"the eBPF agent needs Linux 5.8 or newer (kernel {release})"
     return None
 
 
@@ -214,7 +215,7 @@ class EbpfSensor:
         cfg = self.cfg
         if cfg.block is False:
             return False, "off ([ebpf] block = false)"
-        too_old = kernel_without_bpf_lsm(self.kernel_release)
+        too_old = kernel_too_old(self.kernel_release)
         if too_old:
             return False, too_old
         if self.ready is None and self.error:
@@ -520,4 +521,4 @@ class EbpfSensor:
         return bool(self.ready) and not str((self.ready or {}).get("hooks", {}).get("creds", "u")).startswith("unav")
 
 
-__all__ = ["EbpfSensor", "find_binary", "F_WATCH", "F_PROTECT", "F_BLOCK_EXECMEM", "F_BLOCK_INJECT"]
+__all__ = ["EbpfSensor", "find_binary", "kernel_too_old", "F_WATCH", "F_PROTECT", "F_BLOCK_EXECMEM", "F_BLOCK_INJECT"]
