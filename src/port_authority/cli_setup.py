@@ -54,10 +54,30 @@ def summary(found: Dict[str, Any]) -> List[str]:
     return lines
 
 
+PROTECTION_MENU = [
+    ("monitor-then-on", "Monitor then On (recommended): watch and learn for 24 hours, then block by itself"),
+    ("on", "On: block suspicious traffic and processes now"),
+    ("monitor", "Monitor: block nothing, watch and report"),
+    ("off", "Off: no firewall rules, no alerts"),
+]
+
+
+def ask_protection(p: Prompter) -> str:
+    p.out("")
+    p.out("Protection:")
+    for i, (_, label) in enumerate(PROTECTION_MENU, 1):
+        p.out(f"  {i}. {label}")
+    pick = p.text("Choose", "1")
+    if pick.isdigit() and 1 <= int(pick) <= len(PROTECTION_MENU):
+        return PROTECTION_MENU[int(pick) - 1][0]
+    return "monitor-then-on"
+
+
 def interview(found: Dict[str, Any], p: Prompter) -> Dict[str, Any]:
     answers: Dict[str, Any] = {"channels": []}
     for line in summary(found):
         p.out(line)
+    answers["protection"] = ask_protection(p)
     if found["web_logs"]:
         p.out("")
         p.out("Web access logs to read (HTTPS requests are only visible there):")
@@ -125,11 +145,13 @@ def interview(found: Dict[str, Any], p: Prompter) -> Dict[str, Any]:
     return answers
 
 
-def _reload_daemon(args) -> Optional[str]:
+def _reload_daemon(args, protection: Optional[str] = None) -> Optional[str]:
     from .cli import _client
     from .control.client import DaemonUnavailable
     try:
         res = _client(args).call("config.reload")
+        if protection:  # a choice made now starts now (Monitor then On counts its 24 hours from here)
+            _client(args).call("protection.set", value=protection)
     except DaemonUnavailable:
         return "the daemon is not running; it reads the new settings when it starts"
     except Exception as exc:  # noqa: BLE001 - the settings are written; say what happened
@@ -138,10 +160,23 @@ def _reload_daemon(args) -> Optional[str]:
     return "daemon reloaded" + "".join(f"\n  note: {n}" for n in notes)
 
 
+def _baseline(state_dir: str) -> str:
+    """Record what is installed, running and listening now: from here on, what is new gets flagged."""
+    from .inventory import Inventory, summary
+    print("\nscanning this machine (programs, ports, services, packages, accounts)...")
+    try:
+        inv = Inventory(state_dir).take_baseline()
+    except OSError as exc:
+        return f"  the scan could not be saved ({exc}); the daemon takes it when it starts"
+    return (f"  baseline: {summary(inv)}\n  what appears after this is flagged once a day; "
+            "see it with `port-authority inventory`")
+
+
 def cmd_setup(args) -> int:
     config_path = args.config or str(DEFAULT_CONFIG_PATH)
     try:
-        configured = [w.path for w in load_config(args.config).sensors.weblog]
+        cfg = load_config(args.config)
+        configured = [w.path for w in cfg.sensors.weblog]
     except ConfigError as exc:
         print(f"error: fix the configuration first: {exc}", file=sys.stderr)
         return 1
@@ -193,7 +228,8 @@ def cmd_setup(args) -> int:
             print(f"  test alert to {name}: {result}")
     if not plan["settings"]:
         print("nothing to configure was chosen; the defaults stay as they are")
-    print(_reload_daemon(args))
+    print(_baseline(cfg.general.state_dir))
+    print(_reload_daemon(args, plan["settings"].get("general", {}).get("protection")))
     if plan["settings"].get("dashboard"):
         print("dashboard: once the daemon runs, `port-authority dashboard login` prints a login link")
     return 0

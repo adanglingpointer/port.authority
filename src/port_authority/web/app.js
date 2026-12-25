@@ -54,7 +54,21 @@
   const scoreClass = (s) => (s >= 90 ? "s-hi" : s >= 50 ? "s-mid" : "s-lo");
   const isAdmin = () => session && session.role === "admin";
 
+  function renderProtection(p) {
+    const sel = $("#protection");
+    if (!p || document.activeElement === sel) return;
+    sel.value = p.setting;
+    sel.disabled = !isAdmin();
+    let note = p.label;
+    if (p.setting === "monitor-then-on" && !p.on && p.switches_on_at) note += " · turns On in " + fmtDur(p.switches_on_at - Date.now() / 1000);
+    if (p.setting === "monitor-then-on" && p.on) note += " · On";
+    if (p.held_false_positives) note += " · waiting: false positives to review";
+    if (p.mode_override) note += " · overridden by mode " + p.mode_override;
+    sel.title = "Protection: " + note;
+  }
+
   function renderStatus(s) {
+    renderProtection(s.protection);
     const mode = $("#mode");
     mode.textContent = s.mode.toUpperCase();
     mode.className = "pill " + s.mode + (isAdmin() ? " clickable" : "");
@@ -278,7 +292,7 @@
 
   function setupAnswers() {
     const f = $("#setup-form");
-    const a = { channels: [], web_logs: [] };
+    const a = { channels: [], web_logs: [], protection: f.protection.value };
     document.querySelectorAll("[data-log]").forEach((c) => { if (c.checked) a.web_logs.push(c.dataset.log); });
     if (f.email.value.trim()) {
       a.email = f.email.value.trim();
@@ -309,7 +323,9 @@
     if (!data.ok) { out.textContent = "Not saved: " + data.error; return; }
     const tests = Object.entries(data.result.test || {}).map(([k, v]) => k + ": " + v);
     out.textContent = "Saved. " + (tests.length ? "Test alert " + tests.join(", ") + "." : "") +
-      (data.result.notes.length ? " " + data.result.notes.join(" ") : "");
+      (data.result.notes.length ? " " + data.result.notes.join(" ") : "") +
+      (data.result.inventory ? " Baseline of this machine: " + data.result.inventory +
+        ". What appears after this is flagged once a day." : "");
     $("#setup-form").querySelectorAll('input[type="password"]').forEach((i) => (i.value = ""));
     refresh();
   }
@@ -338,6 +354,12 @@
     }));
     $("#ban-form").addEventListener("submit", (ev) => { ev.preventDefault(); act("ban.add", { ip: ev.target.ip.value, ttl: 3600, reason: "manual (dashboard)" }); ev.target.reset(); });
     $("#list-form").addEventListener("submit", (ev) => { ev.preventDefault(); act(listKind + ".add", { network: ev.target.network.value, comment: ev.target.comment.value }); ev.target.reset(); });
+    $("#protection").addEventListener("change", (ev) => {
+      const v = ev.target.value;
+      const warn = { on: "Block suspicious traffic and processes now?", off: "Turn protection Off? Firewall rules are removed and no alerts are sent.",
+                     "monitor-then-on": "Watch for 24 hours, then block by itself?", monitor: "Stop blocking and only watch?" }[v];
+      if (confirm(warn)) act("protection.set", { value: v }); else refresh();
+    });
     $("#setup-open").addEventListener("click", openSetup);
     $("#setup-close").addEventListener("click", () => { $("#setup").hidden = true; localStorage.setItem("pa-setup-later", "1"); });
     $("#setup-form").addEventListener("change", syncSetup);
