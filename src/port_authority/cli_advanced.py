@@ -465,10 +465,14 @@ def render_ebpf(e: dict) -> str:
            + ("  (LEARNING)" if e.get("learning") else ""),
            f"  watching {e.get('watched', 0)} service processes, protecting {e.get('protected', 0)}; "
            f"{e.get('events', 0)} events, {e.get('findings', 0)} findings"]
-    if e.get("block_requested"):
-        out.append(f"  blocking: {'ACTIVE' if e.get('blocking') else 'unavailable (BPF LSM inactive or not permitted)'}"
-                   + (f", {e.get('blocking_execmem', 0)} processes denied executable memory, "
+    if e.get("block_state"):
+        out.append(f"  kernel blocking: {'ACTIVE' if e.get('blocking') else 'not active'}, {e['block_state']}"
+                   + (f"; {e.get('blocking_execmem', 0)} processes denied executable memory, "
                       f"{e.get('blocked', 0)} operations blocked" if e.get("blocking") else ""))
+        if e.get("blocking"):
+            out.append("  turn off: set [ebpf] block = false, then sudo port-authority reload")
+    elif e.get("block_requested"):  # an older daemon
+        out.append(f"  blocking: {'ACTIVE' if e.get('blocking') else 'unavailable (BPF LSM inactive or not permitted)'}")
     hooks = e.get("hooks") or {}
     if hooks:
         ok = [f"{k} ({v})" for k, v in sorted(hooks.items()) if not v.startswith("unavailable")]

@@ -172,8 +172,9 @@ def test_allow_and_always_block_from_the_command_line(env):
     assert "nginx>dash:curl" in again.blocked and again.status()["always_blocked"] == ["nginx>dash:curl"]
 
 
-def _desktop(env, answer):
-    """A desktop agent that answers the first prompt."""
+def _desktop(env, answer, go=None):
+    """A desktop agent that answers the first prompt (after ``go`` is set, when given: the record handle()
+    returns is the one the prompt thread updates, so a fast answer could change it before the test looks)."""
     broker = env.guard.desktop
     broker.poll(uid=1000, wait=0)  # an agent is listening
     seen = []
@@ -181,6 +182,8 @@ def _desktop(env, answer):
     def agent():
         prompt = broker.poll(uid=1000, wait=5)
         seen.append(prompt)
+        if go is not None:
+            go.wait(5)
         if prompt and answer:
             broker.answer(prompt["id"], answer, "dave")
     t = threading.Thread(target=agent)
@@ -201,9 +204,11 @@ def _wait_done(env, rid):
                                                  (ALWAYS, "blocked_permanently", True)])
 def test_desktop_prompt_keeps_the_process_frozen_until_answered(env, answer, action, killed):
     child, parent = _attack(env)
-    t, seen = _desktop(env, answer)
+    go = threading.Event()
+    t, seen = _desktop(env, answer, go)
     rec = env.guard.handle(child, parent, 95, SHELL_REASON)
     assert rec["action"] == "asking" and (200, signal.SIGSTOP) in env.sent
+    go.set()
     t.join(5)
     done = _wait_done(env, rec["id"])
     assert done["action"] == action and done["answered_by"] == "dave"

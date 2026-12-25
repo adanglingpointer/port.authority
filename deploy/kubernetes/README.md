@@ -42,7 +42,7 @@ its namespace and can:
   crosses the node's forward path (Calico, Flannel, kindnet, Weave, Cilium without eBPF
   host-routing). eBPF-only datapaths can bypass it: check with a test pod before relying on it.
 * **memory**: `blockExecmem` / `blockInject` give the pods' processes pa-ebpf's kernel-level
-  blocking (needs `[ebpf] enabled = true`, `block = true` and a kernel with the BPF LSM).
+  blocking (needs `[ebpf]` blocking, which is on by default once learning is over, and a kernel with the BPF LSM).
 
 See `policy.example.yaml`. `port-authority k8s-policies` shows what each node enforces.
 

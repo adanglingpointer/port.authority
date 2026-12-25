@@ -126,6 +126,52 @@ def test_desired_flags_and_blocking_policy(tmp_path):
     assert not s.desired()[10] & F_BLOCK_EXECMEM                     # nginx needed it while learning
 
 
+
+def test_auto_blocking_waits_for_the_lsm_learning_and_mode(tmp_path):
+    root = tmp_path / "proc"
+    root.mkdir()
+    fake_proc(root, 10, "nginx", "/usr/sbin/nginx")
+    now, mode = [1000.0], ["enforce"]
+    rcfg = RuntimeConfig(service_processes=["nginx"], service_users=[])
+    cfg = [EbpfConfig(learn_period="60s")]
+    assert cfg[0].block == "auto"                                     # the default
+    s = EbpfSensor(lambda: cfg[0], lambda: rcfg, lambda: MemoryConfig(), lambda *a: None, state_dir=str(tmp_path),
+                   proc_root=str(root), clock=lambda: now[0], mode_getter=lambda: mode[0])
+    s.kernel_release = "6.8.0-45-generic"
+    s.ready = {"blocking": False, "bpf_lsm": False}
+    s.learn_until = now[0] + 60
+    assert s.block_state() == (False, "BPF LSM not loaded (add bpf to lsm= on the kernel command line)")
+    s.ready = {"blocking": True, "bpf_lsm": True}
+    assert not s.block_state()[0] and "learning" in s.block_state()[1]
+    assert s.desired()[10] == F_WATCH | F_PROTECT                     # not even memory access while learning
+    now[0] += 61
+    mode[0] = "monitor"
+    assert not s.block_state()[0] and "monitor mode" in s.block_state()[1]
+    mode[0] = "selective"
+    assert s.block_state()[0]
+    assert s.desired()[10] == F_WATCH | F_PROTECT | F_BLOCK_INJECT | F_BLOCK_EXECMEM
+    st = s.status()
+    assert st["blocking"] and st["block_setting"] == "auto" and st["blocking_possible"]
+    cfg[0] = EbpfConfig(learn_period="60s", block=False)              # the off switch, read live
+    assert s.desired()[10] == F_WATCH | F_PROTECT and s.block_state() == (False, "off ([ebpf] block = false)")
+
+
+def test_learning_starts_when_the_agent_first_runs(tmp_path, fake_agent):
+    s, _ = sensor(tmp_path, binary=str(fake_agent[0]))
+    assert s.learn_until is None
+    assert s._spawn()
+    try:
+        assert s.learn_until == 1000.0 + 60
+    finally:
+        s.stop()
+
+
+def test_block_setting_is_validated():
+    from port_authority.config import ConfigError
+    assert EbpfConfig(block=True).block is True and EbpfConfig(block=False).block is False
+    with pytest.raises(ConfigError, match="true, false or"):
+        EbpfConfig(block="yes")
+
 # ---------------------------------------------------------------- agent protocol
 @pytest.fixture
 def fake_agent(tmp_path):
@@ -189,3 +235,26 @@ def test_ebpf_on_by_default_reports_a_missing_agent_as_idle():
     assert EbpfConfig().enabled
     out = render_ebpf({"enabled": False, "idle": "pa-ebpf agent not installed"})
     assert "on but not running" in out and "not installed" in out
+
+
+def test_status_says_whether_kernel_blocking_is_on_and_how_to_stop_it():
+    from port_authority.cli_advanced import render_ebpf
+    base = {"enabled": True, "running": True, "watched": 3, "protected": 4}
+    on = render_ebpf({**base, "blocking": True, "block_state": 'on (block = "auto": BPF LSM loaded, learning done)'})
+    assert "kernel blocking: ACTIVE" in on and "block = false" in on
+    off = render_ebpf({**base, "blocking": False, "block_state": "monitor mode: reporting only"})
+    assert "not active, monitor mode" in off and "turn off" not in off
+
+
+
+def test_auto_blocking_says_why_on_an_old_kernel_or_without_the_agent(tmp_path):
+    from port_authority.sensors.ebpf import kernel_too_old
+    # the agent's ring buffer needs 5.8: below that it cannot load at all (found on a 5.4 server)
+    assert kernel_too_old("5.4.0-216-generic") == "the eBPF agent needs Linux 5.8 or newer (kernel 5.4.0-216-generic)"
+    assert kernel_too_old("5.7.19") and kernel_too_old("5.8.0") is None and kernel_too_old("6.1.0") is None
+    s, _ = sensor(tmp_path)
+    s.kernel_release = "5.4.0-216-generic"
+    assert s.block_state()[1].startswith("the eBPF agent needs Linux 5.8")
+    s.kernel_release = "6.8.0"
+    s.error = "pa-ebpf could not start: operation not permitted"
+    assert s.block_state() == (False, "agent not running: pa-ebpf could not start: operation not permitted")
