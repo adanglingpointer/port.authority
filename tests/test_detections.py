@@ -139,6 +139,24 @@ def test_ssh_bruteforce_bans(env):
     assert alerts[-1]["kind"] == "auth_bruteforce"
 
 
+def test_auth_log_files_by_distribution(env, tmp_path, monkeypatch):
+    """Alpine (busybox syslogd) writes sshd to /var/log/messages and has no journal: without the fallback the
+    sensor sat idle there. openSUSE writes mail to /var/log/mail. A service's own file wins over the fallback."""
+    from port_authority.sensors import authlog
+    cfg, lists, pipeline, *_ = env
+    auth, mail, messages = tmp_path / "auth.log", tmp_path / "mail", tmp_path / "messages"
+    monkeypatch.setattr(authlog, "DEFAULT_FILES", {"sshd": [str(auth)], "postfix": [str(mail)], "dovecot": [str(mail)]})
+    monkeypatch.setattr(authlog, "FALLBACK_FILES", [str(messages)])
+    sensor = AuthlogSensor(AuthlogConfig(source="file", services=["sshd", "postfix"]), pipeline)
+    assert sensor._files() == []
+    messages.write_text("")
+    assert sensor._files() == [str(messages)]  # Alpine
+    mail.write_text("")
+    assert sensor._files() == [str(messages), str(mail)]  # sshd falls back, postfix has its own file
+    auth.write_text("")
+    assert sensor._files() == [str(auth), str(mail)]  # Debian with rsyslog: /var/log/messages is not read
+
+
 def test_ssh_window_expiry(env):
     cfg, lists, pipeline, *_ = env
     sensor = AuthlogSensor(AuthlogConfig(source="file", max_failures=3, window="1m"), pipeline)
