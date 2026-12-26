@@ -529,7 +529,8 @@ class EbpfSensor:
                        f"process memory access: {info.describe()} ({info.exe or ev.get('comm')}) opened the memory of "
                        f"{target.describe()} for reading/writing (ptrace, process_vm_* or /proc/<pid>/mem)")
         elif kind == "creds":
-            if setuid_root(info.exe, info.pid, self.proc_root):
+            # the agent judges the program file in the kernel (setuid_exe); the path check is for older agents
+            if ev.get("setuid_exe") or setuid_root(info.exe, info.pid, self.proc_root):
                 return
             self._flag(info, (info.pid, "creds"), cfg.creds_score,
                        f"kernel-level privilege escalation: {info.describe()} (uid {ev.get('old_uid')}) was made root "
