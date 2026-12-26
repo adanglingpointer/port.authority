@@ -474,7 +474,7 @@ func (a *agent) describe(ev *paEvent) map[string]any {
 	case 2, 7: // memaccess, blocked_inject
 		m["target"], m["target_comm"], m["target_exe"], m["mode"] = ev.Target, cstr(ev.TargetComm[:]), exeOf(ev.Target), ev.Flags
 	case 3:
-		m["old_uid"], m["new_uid"], m["new_euid"] = ev.OldUid, ev.NewUid, ev.NewEuid
+		m["old_uid"], m["new_uid"], m["new_euid"], m["setuid_exe"] = ev.OldUid, ev.NewUid, ev.NewEuid, ev.Flags&1 == 1
 	case 4:
 		m["path"], m["write"] = cstr(ev.Path[:]), ev.Flags&1 == 1
 	case 9, 10:

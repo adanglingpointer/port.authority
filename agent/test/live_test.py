@@ -156,6 +156,19 @@ def main() -> int:
     subprocess.run([sys.executable, "-c", "import os; os.setresuid(65534,65534,0); os.seteuid(0)"])
     ev = expect("creds", old_uid=65534)
     check("non-root task made root (commit_creds)", ev is not None)
+    check("... and not mistaken for a setuid program", ev is not None and ev.get("setuid_exe") is False)
+    suid = next((p for p in ("/usr/bin/passwd", "/usr/bin/su", "/bin/su") if os.path.exists(p)
+                 and os.stat(p).st_uid == 0 and os.stat(p).st_mode & 0o4000), None)
+    if suid:
+        def demote():
+            os.setgroups([])
+            os.setgid(65534)
+            os.setuid(65534)
+        subprocess.run([suid, "-S", "nobody"] if suid.endswith("passwd") else [suid, "--help"],
+                       capture_output=True, preexec_fn=demote)
+        ev = expect("creds", old_uid=65534)
+        check("running a setuid-root program is recognised in the kernel (setuid_exe)",
+              ev is not None and ev.get("setuid_exe") is True, json.dumps(ev)[:200] if ev else "")
 
     if blocking:
         cmd({"op": "watch", "pid": victim.pid, "flags": F_WATCH | F_PROTECT | F_BLOCK_EXECMEM | F_BLOCK_INJECT})
