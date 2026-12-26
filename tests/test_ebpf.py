@@ -7,6 +7,7 @@ import time
 import pytest
 
 from port_authority.config import EbpfConfig, MemoryConfig, RuntimeConfig
+from port_authority.sensors import ebpf as ebpf_mod
 from port_authority.sensors.ebpf import (F_BLOCK_EXECMEM, F_BLOCK_INJECT, F_PROTECT, F_WATCH, EbpfSensor, dest_class,
                                          path_class)
 
@@ -127,7 +128,10 @@ def test_desired_flags_and_blocking_policy(tmp_path):
 
 
 
-def test_auto_blocking_waits_for_the_lsm_learning_and_mode(tmp_path):
+def test_auto_blocking_waits_for_the_lsm_learning_and_mode(tmp_path, monkeypatch):
+    lsm = tmp_path / "lsm"
+    lsm.write_text("lockdown,capability,yama\n")
+    monkeypatch.setattr(ebpf_mod, "LSM_LIST", str(lsm))           # securityfs visible: the LSM really is missing
     root = tmp_path / "proc"
     root.mkdir()
     fake_proc(root, 10, "nginx", "/usr/sbin/nginx")
@@ -258,3 +262,14 @@ def test_auto_blocking_says_why_on_an_old_kernel_or_without_the_agent(tmp_path):
     s.kernel_release = "6.8.0"
     s.error = "pa-ebpf could not start: operation not permitted"
     assert s.block_state() == (False, "agent not running: pa-ebpf could not start: operation not permitted")
+
+
+def test_unreadable_lsm_list_points_at_the_container_mount(tmp_path, monkeypatch):
+    # in Docker without /sys/kernel/security mounted the agent cannot see the host's BPF LSM: say how to fix
+    # that instead of telling the admin to change a kernel command line that is already right
+    monkeypatch.setattr(ebpf_mod, "LSM_LIST", str(tmp_path / "missing" / "lsm"))
+    s, _ = sensor(tmp_path)
+    s.kernel_release = "5.15.0-139-generic"
+    s.ready = {"blocking": False, "bpf_lsm": False}
+    blocking, why = s.block_state()
+    assert not blocking and "mount /sys/kernel/security" in why and "lsm=" not in why
