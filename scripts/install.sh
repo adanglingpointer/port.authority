@@ -156,7 +156,9 @@ install_packages() {
     suse)
       zypper --non-interactive refresh
       local py="python3 python3-devel python3-pip"
-      if ! python3 -c 'import sys; sys.exit(sys.version_info < (3, 9))' 2>/dev/null; then
+      # Leap/SLES 15 ship Python 3.6 as python3 and 3.11 as python311; Leap 16 and Tumbleweed have no python311.
+      # Decided by the release, not by the python3 already there: minimal images have none.
+      if [[ "$OS_ID" != *tumbleweed* && "$OS_MAJOR" =~ ^[0-9]+$ && "$OS_MAJOR" -le 15 ]]; then
         py="python311 python311-devel python311-pip"
       fi
       # shellcheck disable=SC2086
