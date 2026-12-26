@@ -93,6 +93,19 @@ def test_memaccess_creds_files_connects(tmp_path, monkeypatch):
     assert "persistence" in hits[1][1] and "198.51.100.9:4444" in hits[3][1]
 
 
+def test_setuid_program_judged_by_the_kernel_is_not_an_escalation(tmp_path):
+    # Plesk's /opt/psa/admin/bin/filemng (a link to the setuid-root sbin/wrapper) seen from a container: the
+    # path does not exist there and /proc/<pid>/exe of a setuid (non-dumpable) process cannot be read without
+    # CAP_SYS_PTRACE, so only the agent's own look at the file in the kernel can tell
+    s, hits = sensor(tmp_path)
+    s.handle({"type": "creds", "pid": 8351, "comm": "filemng", "exe": "/opt/psa/admin/bin/filemng",
+              "old_uid": 998, "new_uid": 998, "new_euid": 0, "setuid_exe": True})
+    assert hits == []
+    s.handle({"type": "creds", "pid": 8352, "comm": "exp", "exe": "/opt/psa/admin/bin/not-setuid",
+              "old_uid": 998, "new_uid": 0, "new_euid": 0, "setuid_exe": False})
+    assert [h[0] for h in hits] == [95] and "without running a setuid program" in hits[0][1]
+
+
 def test_blocked_events(tmp_path):
     s, hits = sensor(tmp_path)
     s.handle({"type": "blocked_execmem", "pid": 0, "comm": "nginx", "caller_anon": True})
