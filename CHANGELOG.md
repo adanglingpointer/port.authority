@@ -6,6 +6,15 @@ All notable changes to this project are documented here. The format follows
 ## [Unreleased]
 
 ### Added
+- Setup (terminal and dashboard) asks about the optional AI helper: Anthropic, OpenAI, Gemini, Ollama or any
+  OpenAI-compatible service, its model and API key (stored in `secrets.toml`), and whether it may draft virtual
+  patches and hot patches, which wait for approval. The terminal setup adds the hot patch service permissions
+  where the systemd unit is installed. It also asks whether to check installed packages for known CVEs daily.
+- Setup finds more of what runs on a server: lighttpd, H2O, Tomcat, Jetty, HAProxy, Varnish, Apache Traffic
+  Server, Squid, ModSecurity, PHP-FPM, uWSGI, Gunicorn, Node.js, Valkey, Memcached, Elasticsearch, OpenSearch,
+  Cassandra, CouchDB, ClickHouse, InfluxDB, etcd, Firebird and Neo4j, and MongoDB and Caddy by their programs.
+  It says how to turn on a missing access log (lighttpd, Varnish, Jetty) and lists other security tools.
+
 - Site boundaries in the eBPF agent: a process running as one site's user (a PHP-FPM pool, a Node.js or Python
   app) that opens a file in another site's folders is reported at once (`[ebpf] site_score`, 90). With
   `site_block = true`, kernel blocking active and the BPF LSM loaded, a new `lsm/file_open` program refuses the
@@ -74,31 +83,6 @@ All notable changes to this project are documented here. The format follows
 - Rule PA-8011: the FreePBX admin page asked for by the "xfa1" recon bot (90). It asked both decoy servers for
   /admin/config.php every hour for two days and scored 85 every time. A browser on a real FreePBX is untouched.
 
-### Fixed
-- eBPF site boundaries on kernels before 5.17 (Ubuntu 20.04/22.04 HWE 5.15, Debian 11/12): the blocking
-  hook was refused ("invalid func unknown#181", `bpf_loop`), so `site_block` could never refuse an open. A
-  bounded-loop version now loads there instead, and CI runs the live test with it too.
-- eBPF site boundaries in Docker found no sites, because site discovery read the image's own `/`. It now
-  uses `[compliance] host_root`; the compose file has a commented `/:/host:ro` line for it. Both found on
-  the live test server (Plesk, Ubuntu 20.04, kernel 5.15).
-- eBPF: running a setuid-root program was reported as "kernel-level privilege escalation" (score 95) when
-  port.authority runs in a container, because the program's file is not visible there and `/proc/<pid>/exe` of
-  a setuid process cannot be read without `CAP_SYS_PTRACE`. Seen on the live test server for every Plesk panel
-  action (`/opt/psa/admin/bin/filemng`, `osdetect`). The agent now checks the program file in the kernel
-  (`setuid_exe`), and a task that is already root (real or effective uid) gaining uid 0 is no longer reported.
-- Docker: kernel blocking stayed off with "BPF LSM not loaded" even where the host loads it, because the
-  container could not read `/sys/kernel/security/lsm`. The compose file now mounts `/sys/kernel/security`
-  read-only, and when that file is missing `port-authority ebpf` says to add the mount instead of pointing at
-  the kernel command line. Found while turning on kernel blocking on the live test server (Ubuntu 20.04, 5.15).
-- A visitor banned on web-log evidence (the log names the real address behind Cloudflare) kept reaching the
-  site: the kernel ban never sees them, because their packets come from Cloudflare's addresses. Their requests
-  through any Cloudflare edge are now dropped too.
-- "connection flood" is reported once per source per minute instead of for every connection past the limit
-  (one source opening 306 connections in 10 seconds logged 29 identical events in the same second).
-- Bans on shared egress addresses (Cloudflare WARP, 104.28.0.0/16) are no longer escalated. Many unrelated
-  people browse from each, so the 24-hour, 7-day and then permanent bans meant for a returning attacker would
-  have shut all of them out. They are still banned for the normal duration.
-
 ### Changed
 - Kernel-level blocking by the pa-ebpf agent turns itself on: `[ebpf] block` now defaults to `"auto"`. Where
   the BPF LSM is loaded, the agent's learning period (`learn_period`, 1 hour, counted from the agent's first
@@ -137,6 +121,40 @@ All notable changes to this project are documented here. The format follows
 - The audit log also redacts passwords, tokens and webhook URLs nested inside a command's arguments.
 
 ### Fixed
+- Saving setup again on the dashboard dropped the alert channels and web logs that the first run set up, and
+  turned the dashboard off at the next restart. The form now starts from the earlier answers, and an empty
+  secret field keeps the stored secret. In the terminal, the logs setup added are offered again.
+- The installer's last screen said "Mode: MONITOR" and "then enforce" whatever protection was chosen. It now
+  says what the chosen setting does.
+- The installer no longer prints the package manager's progress (it goes to
+  `/var/log/port-authority-install.log` and is shown only on failure).
+- The packet inspection warning now says it is optional, why it is off and how to turn it on, instead of the
+  raw nftables error.
+- The dashboard's setup result is a short list (each test alert, the AI helper, notes, the machine snapshot)
+  instead of one run-on line, and the terminal setup shows each test alert result once.
+- eBPF site boundaries on kernels before 5.17 (Ubuntu 20.04/22.04 HWE 5.15, Debian 11/12): the blocking
+  hook was refused ("invalid func unknown#181", `bpf_loop`), so `site_block` could never refuse an open. A
+  bounded-loop version now loads there instead, and CI runs the live test with it too.
+- eBPF site boundaries in Docker found no sites, because site discovery read the image's own `/`. It now
+  uses `[compliance] host_root`; the compose file has a commented `/:/host:ro` line for it. Both found on
+  the live test server (Plesk, Ubuntu 20.04, kernel 5.15).
+- eBPF: running a setuid-root program was reported as "kernel-level privilege escalation" (score 95) when
+  port.authority runs in a container, because the program's file is not visible there and `/proc/<pid>/exe` of
+  a setuid process cannot be read without `CAP_SYS_PTRACE`. Seen on the live test server for every Plesk panel
+  action (`/opt/psa/admin/bin/filemng`, `osdetect`). The agent now checks the program file in the kernel
+  (`setuid_exe`), and a task that is already root (real or effective uid) gaining uid 0 is no longer reported.
+- Docker: kernel blocking stayed off with "BPF LSM not loaded" even where the host loads it, because the
+  container could not read `/sys/kernel/security/lsm`. The compose file now mounts `/sys/kernel/security`
+  read-only, and when that file is missing `port-authority ebpf` says to add the mount instead of pointing at
+  the kernel command line. Found while turning on kernel blocking on the live test server (Ubuntu 20.04, 5.15).
+- A visitor banned on web-log evidence (the log names the real address behind Cloudflare) kept reaching the
+  site: the kernel ban never sees them, because their packets come from Cloudflare's addresses. Their requests
+  through any Cloudflare edge are now dropped too.
+- "connection flood" is reported once per source per minute instead of for every connection past the limit
+  (one source opening 306 connections in 10 seconds logged 29 identical events in the same second).
+- Bans on shared egress addresses (Cloudflare WARP, 104.28.0.0/16) are no longer escalated. Many unrelated
+  people browse from each, so the 24-hour, 7-day and then permanent bans meant for a returning attacker would
+  have shut all of them out. They are still banned for the normal duration.
 - Runtime monitor: a shell or `curl`/`wget` run as a service user (www-data, nobody...) from cron, `su`,
   `sudo` or ssh was reported as post-exploitation at 95. A WordPress cron line in www-data's crontab
   did this on every run. Such a process is no longer reported when it was started by one of

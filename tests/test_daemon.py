@@ -141,7 +141,7 @@ def test_kernel_without_queue_support_falls_back_to_lists_only(tmp_path):
     d.setup()
     try:
         assert not d.inspect_enabled
-        assert any("kernel rejected" in w for w in d.warnings)
+        assert any("no packet queue support" in w and "optional" in w for w in d.warnings)
         assert "queue" not in runner.scripts[-1] and "table inet port_authority {" in runner.scripts[-1]
     finally:
         d.shutdown()

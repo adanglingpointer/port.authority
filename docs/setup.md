@@ -19,11 +19,19 @@ combination, or none, works:
 
 | Kind | Found | Access logs offered |
 |---|---|---|
-| Web servers | nginx, Apache, LiteSpeed / OpenLiteSpeed, Caddy | `/var/log/nginx/*access*.log`, `/var/log/apache2/*access*.log`, `/var/log/httpd/*access_log`, `/usr/local/lsws/logs/` (Caddy logs JSON: add it by hand with `format = "json"`) |
+| Web servers | nginx, Apache, LiteSpeed / OpenLiteSpeed, Caddy, lighttpd, H2O, Tomcat, Jetty | `/var/log/nginx/*access*.log`, `/var/log/apache2/*access*.log`, `/var/log/httpd/*access_log`, `/usr/local/lsws/logs/`, `/var/log/lighttpd/*access*.log`, `/var/log/h2o/*access*.log`, Tomcat's `localhost_access_log*.txt`, Jetty's `*request.log` (Caddy logs JSON: add it by hand with `format = "json"`) |
+| Proxies and caches | HAProxy, Varnish, Apache Traffic Server, Squid | Varnish: `/var/log/varnish/varnishncsa*.log`. The others log in their own formats, which aren't read; their ports are covered by the packet sensor |
+| App servers | PHP-FPM, uWSGI, Gunicorn, Node.js | none (the web server in front of them logs the requests) |
+| Web application firewall | ModSecurity | none (it runs beside port.authority's own web rules) |
 | Control panels | Plesk, cPanel / WHM, CloudPanel, ISPConfig, DirectAdmin, HestiaCP / VestaCP, CyberPanel, Webmin / Virtualmin | each panel's per-site logs (Plesk: the nginx front-end log, so a request isn't counted twice) |
-| Databases | MariaDB / MySQL, PostgreSQL, MongoDB, Redis | (scenario packs) |
+| Databases | MariaDB / MySQL, PostgreSQL, MongoDB, Redis, Valkey, Memcached, Elasticsearch, OpenSearch, Cassandra, CouchDB, ClickHouse, InfluxDB, etcd, Firebird, Neo4j | (scenario packs for MySQL, PostgreSQL and MongoDB) |
 | Mail | Postfix, Exim, Sendmail, Dovecot | (scenario packs) |
 | Other | Plex Media Server, Docker | none |
+
+When a server is found but has no access log to read (lighttpd's is off by default, Varnish needs
+varnishncsa, Jetty needs its requestlog module), setup says how to turn one on. Other security tools on the
+host (fail2ban, CrowdSec, Suricata and others) are listed too; `port-authority doctor` says how each one fits
+with port.authority.
 
 Logs that are already in `[[sensors.weblog]]` aren't offered again. `port-authority setup --detect`
 shows what was found without changing anything (`--json` for machine-readable output).
@@ -41,6 +49,30 @@ shows what was found without changing anything (`--json` for machine-readable ou
 
 After saving, one test alert goes to every channel, and the result is shown for each.
 
+## Known vulnerabilities
+
+Setup asks whether to check the installed packages against public CVE lists once a day (`[cve]`, on by
+default in setup). Only package names and versions are sent, to osv.dev. No AI is needed for this.
+`port-authority cve` shows the report.
+
+## The AI helper (optional)
+
+Setup asks whether to connect an AI model with your own API key: Anthropic Claude (the default model is
+filled in), OpenAI, Google Gemini, Ollama on your own machine (no key, nothing leaves your network), or any
+OpenAI-compatible service such as OpenRouter. For OpenAI, Gemini and OpenAI-compatible services you give the
+model name from your provider's current list. The key goes to `secrets.toml` under `[api_keys]`, like
+`sudo port-authority llm set-key`. Running setup again with a key already stored asks before replacing it;
+on the dashboard, an empty key field keeps the stored one.
+
+It then asks whether the AI may draft virtual patches (`[patches]`) and hot patches (`[hotpatch]`) for new
+vulnerabilities. Each draft waits for your approval. Hot patches need three extra service permissions: the
+terminal setup adds the systemd drop-in for them where the service is installed; the dashboard says the
+command to run. Check the connection with `sudo port-authority llm test`. What is sent and how the cost is
+capped is in [ai.md](ai.md).
+
+In `--answers`: `"cve": true` and `"ai": {"provider": "anthropic", "key": "...", "model": "", "base_url": "",
+"patches": true}`.
+
 ## Where the answers go
 
 - `/etc/port-authority/conf.d/50-setup.toml` holds the settings. It's read after `config.toml`, so your
@@ -49,7 +81,8 @@ After saving, one test alert goes to every channel, and the result is shown for 
   replaces this file. Delete it to undo.
 - `/etc/port-authority/secrets.toml` (mode 0600) holds passwords, webhook URLs and tokens, under
   `[alert_secrets]` as `setup_smtp`, `setup_slack`, `setup_discord`, `setup_webhook`, `setup_ntfy` and
-  `setup_telegram`. They never appear in the config file or in the audit log.
+  `setup_telegram`, and the AI key under `[api_keys]`. They never appear in the config file or in the audit
+  log.
 
 If the daemon is running, it reloads. A new web log takes effect after a restart, and the reload says so.
 
