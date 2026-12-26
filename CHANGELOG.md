@@ -100,7 +100,8 @@ All notable changes to this project are documented here. The format follows
 - Alpine: SSH brute-force detection sat idle with the default settings. busybox syslogd writes sshd to
   `/var/log/messages`, which was not read; it now is when neither `/var/log/auth.log` nor `/var/log/secure`
   exists. Mail logs are also found in `/var/log/mail` (openSUSE/SLES).
-- Installer: Ubuntu 20.04 failed with "no Python >= 3.9" (python3 is 3.8 there; `python3.9` is installed now);
+- Installer: openSUSE Leap 16 failed when python3 was not installed yet (it asked for python311, which Leap 16
+  does not have); Ubuntu 20.04 failed with "no Python >= 3.9" (python3 is 3.8 there; `python3.9` is installed now);
   Oracle Linux 8 and 10 did not enable their CodeReady Builder repository, so packet inspection was skipped; on
   Arch it ran `pacman -Sy` (a partial upgrade, unsupported there) and now installs without refreshing; the
   harmless "skip creation of man page" warnings from images without man pages are no longer shown.
