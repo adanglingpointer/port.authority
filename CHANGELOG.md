@@ -93,6 +93,7 @@ All notable changes to this project are documented here. The format follows
   /admin/config.php every hour for two days and scored 85 every time. A browser on a real FreePBX is untouched.
 
 ### Fixed
+- Alerts no longer show an entropy of "-0.0 bits/byte" for a payload of one repeated byte.
 - eBPF connection checks no longer report connects to port 0 as "unusual connection". glibc's getaddrinfo()
   makes them to pick a source address and sends nothing; Postfix smtpd set it off on the live decoy.
 - `port-authority ebpf status` no longer prints the whole BPF verifier log when site boundaries use the
