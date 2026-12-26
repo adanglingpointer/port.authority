@@ -65,7 +65,8 @@ def test_table_rules():
     assert "set conn_v4 { type ipv4_addr; size 65535; flags dynamic; }" in s   # no timeout on the counts
     assert 'iifname "lo" accept' in s and "meta l4proto != tcp accept" in s
     assert "tcp flags & (fin | syn | rst | ack) != syn accept" in s            # only new connections are looked at
-    assert "add element inet pa_dos exempt_v4 { 10.0.0.0/8 }" in s
+    assert "set exempt_v4 { type ipv4_addr; flags interval; auto-merge; elements = { 10.0.0.0/8 } }" in s
+    assert "add element" not in s and "flush set" not in s  # nft 0.9.x: see render_table
     assert f"hook input priority {plan.priority}" in s and "hook forward" not in s and "dport" not in s
 
 

@@ -131,6 +131,10 @@ install_packages() {
       apt-get update -qq
       apt-get install -y -qq python3 python3-venv python3-pip python3-dev nftables gcc \
         libnetfilter-queue-dev libnfnetlink-dev ca-certificates
+      # Ubuntu 20.04 ships Python 3.8 as python3; its archive has 3.9 alongside
+      if ! python3 -c 'import sys; sys.exit(sys.version_info < (3, 9))' 2>/dev/null; then
+        apt-get install -y -qq python3.9 python3.9-venv python3.9-dev
+      fi
       ;;
     fedora)
       dnf install -y -q python3 python3-pip python3-devel nftables gcc libnetfilter_queue-devel \
@@ -138,10 +142,10 @@ install_packages() {
       ;;
     rhel)
       dnf install -y -q dnf-plugins-core || true
-      # libnetfilter_queue-devel lives in CRB (EL9) / PowerTools (EL8)
+      # libnetfilter_queue-devel lives in CRB (EL9+) / PowerTools (EL8); Oracle Linux names it per release
       dnf config-manager --set-enabled crb >/dev/null 2>&1 \
         || dnf config-manager --set-enabled powertools >/dev/null 2>&1 \
-        || dnf config-manager --set-enabled ol9_codeready_builder >/dev/null 2>&1 || true
+        || dnf config-manager --set-enabled "ol${OS_MAJOR}_codeready_builder" >/dev/null 2>&1 || true
       local py="python3 python3-devel python3-pip"
       if [[ "$OS_MAJOR" -le 8 ]]; then py="python3.11 python3.11-devel python3.11-pip"; fi
       # shellcheck disable=SC2086
@@ -152,14 +156,19 @@ install_packages() {
     suse)
       zypper --non-interactive refresh
       local py="python3 python3-devel python3-pip"
-      if ! python3 -c 'import sys; sys.exit(sys.version_info < (3, 9))' 2>/dev/null; then
+      # Leap/SLES 15 ship Python 3.6 as python3 and 3.11 as python311; Leap 16 and Tumbleweed have no python311.
+      # Decided by the release, not by the python3 already there: minimal images have none.
+      if [[ "$OS_ID" != *tumbleweed* && "$OS_MAJOR" =~ ^[0-9]+$ && "$OS_MAJOR" -le 15 ]]; then
         py="python311 python311-devel python311-pip"
       fi
       # shellcheck disable=SC2086
       zypper --non-interactive install -y $py nftables gcc libnetfilter_queue-devel libnfnetlink-devel ca-certificates shadow
       ;;
     arch)
-      pacman -Sy --noconfirm --needed python python-pip nftables gcc libnetfilter_queue libnfnetlink ca-certificates
+      # No -y: refreshing the package lists without upgrading (-Sy) is a partial upgrade, which Arch does not
+      # support and which can leave the new packages linked against libraries the system does not have yet
+      pacman -S --noconfirm --needed python python-pip nftables gcc libnetfilter_queue libnfnetlink ca-certificates \
+        || { echo "warning: pacman could not install the packages; bring the system up to date first: sudo pacman -Syu" >&2; exit 1; }
       ;;
     alpine)
       apk add --no-cache python3 py3-pip python3-dev nftables gcc musl-dev linux-headers \
@@ -188,7 +197,7 @@ install_xdp_toolchain() {
 
 find_python() {
   local c
-  for c in python3.13 python3.12 python3.11 python3.10 python3.9 python3; do
+  for c in python3.14 python3.13 python3.12 python3.11 python3.10 python3.9 python3; do
     if command -v "$c" >/dev/null 2>&1 && "$c" -c 'import sys; sys.exit(sys.version_info < (3, 9))' 2>/dev/null; then
       command -v "$c"
       return 0
@@ -223,7 +232,8 @@ if [[ $PKG_RC -ne 0 ]]; then
   tail -n 30 "$PKG_LOG" >&2
   die "installing OS packages failed with exit code $PKG_RC (full output: $PKG_LOG)"
 fi
-grep -a 'warning:' "$PKG_LOG" | sed 's/\x1b\[[0-9;]*m//g; s/^.*warning: //' | while IFS= read -r line; do warn "$line"; done || true
+# (not shown: update-alternatives' "skip creation of <man page>" on images without man pages, pacman's "up to date")
+grep -a 'warning:' "$PKG_LOG" | grep -v -e 'skip creation of /usr/share/man/' -e 'is up to date -- skipping' | sed 's/\x1b\[[0-9;]*m//g; s/^.*warning: //' | while IFS= read -r line; do warn "$line"; done || true
 [[ $DEPS_ONLY -eq 1 ]] && { log "dependencies installed (--deps-only)"; exit 0; }
 
 PY="$(find_python)" || die "no Python >= 3.9 found after installing packages"

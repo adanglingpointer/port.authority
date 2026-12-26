@@ -119,7 +119,10 @@ def render_table(table: str, plan: DosPlan, exempt: Dict[int, List[str]]) -> str
     lines = [f"table {ft}", f"delete table {ft}", f"table {ft} {{",
              "\tcounter dos_conn { }", "\tcounter dos_syn { }"]
     for v, addr in ((4, "ipv4_addr"), (6, "ipv6_addr")):
-        lines.append(f"\tset exempt_v{v} {{ type {addr}; flags interval; auto-merge; }}")
+        # elements inline, not "flush set" / "add element" after the table: nft 0.9.x (RHEL 8, Ubuntu 20.04)
+        # cannot refer to a set created in the same transaction as "delete table"
+        elements = f" elements = {{ {', '.join(exempt[v])} }}" if exempt[v] else ""
+        lines.append(f"\tset exempt_v{v} {{ type {addr}; flags interval; auto-merge;{elements} }}")
         if plan.max_connections:
             # no timeout: an element lives exactly as long as the source holds connections
             lines.append(f"\tset conn_v{v} {{ type {addr}; size 65535; flags dynamic; }}")
@@ -157,7 +160,6 @@ def render_table(table: str, plan: DosPlan, exempt: Dict[int, List[str]]) -> str
             lines.append('\t\tiifname "lo" accept')
         lines += ["\t\tjump guard", "\t}"]
     lines.append("}")
-    lines += _exempt_lines(ft, exempt)
     lines.append("")
     return "\n".join(lines)
 
