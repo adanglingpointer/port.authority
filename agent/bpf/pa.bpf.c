@@ -133,6 +133,11 @@ struct {
 struct pathbuf {
 	__u64 names[MAX_DEPTH];
 	char buf[PATH_LEN * 2]; /* headroom so the verifier can prove every masked write is in bounds */
+	/* walk_path_bounded keeps its state here, not on the stack: values read back from a map are not
+	 * tracked exactly, so the verifier sees each loop step's branches as the same state and prunes them
+	 * (on the stack, every distinct depth was a new state and the 1M-instruction limit was hit) */
+	__u64 d, mnt, vm;
+	__u32 n, off;
 };
 
 struct {
@@ -664,6 +669,74 @@ static __always_inline int walk_path(struct file *file, char *out)
 	return 0;
 }
 
+/* The same walk without bpf_loop (Linux 5.17): plain bounded loops, which every kernel with the BPF LSM
+ * (5.7) verifies. Used by pa_lsm_file_open_bounded where pa_lsm_file_open is refused ("invalid func
+ * unknown#181" on 5.15). */
+static __always_inline int walk_path_bounded(struct file *file, char *out)
+{
+	__u32 zero = 0;
+	struct pathbuf *pb = bpf_map_lookup_elem(&pathscratch, &zero);
+	__u32 o_mnt_root = bpf_core_field_offset(struct vfsmount, mnt_root);
+	__u32 o_mnt_parent = bpf_core_field_offset(struct mount, mnt_parent);
+	__u32 o_mnt_mountpoint = bpf_core_field_offset(struct mount, mnt_mountpoint);
+	__u32 o_mount_mnt = bpf_core_field_offset(struct mount, mnt);
+	__u32 o_d_parent = bpf_core_field_offset(struct dentry, d_parent);
+	__u32 o_d_name_ptr = bpf_core_field_offset(struct dentry, d_name) + bpf_core_field_offset(struct qstr, name);
+	__u32 off;
+	if (!pb)
+		return -1;
+	pb->vm = (__u64)BPF_CORE_READ(file, f_path.mnt);
+	pb->mnt = pb->vm - o_mount_mnt;
+	pb->d = (__u64)BPF_CORE_READ(file, f_path.dentry);
+	pb->n = 0;
+	pb->off = 0;
+	for (int i = 0; i < MAX_DEPTH * 2; i++) {
+		void *d = (void *)pb->d, *mnt = (void *)pb->mnt, *parent;
+		__u32 n = pb->n;
+		if (!d || !mnt)
+			break;
+		if (d == rd_ptr((void *)pb->vm, o_mnt_root)) {
+			void *mnt_parent = rd_ptr(mnt, o_mnt_parent);
+			if (!mnt_parent || mnt_parent == mnt)
+				break; /* the real root */
+			pb->d = (__u64)rd_ptr(mnt, o_mnt_mountpoint);
+			pb->mnt = (__u64)mnt_parent;
+			pb->vm = (__u64)mnt_parent + o_mount_mnt;
+			continue;
+		}
+		parent = rd_ptr(d, o_d_parent);
+		if (!parent || parent == d || n >= MAX_DEPTH)
+			break;
+		pb->names[n & (MAX_DEPTH - 1)] = (__u64)rd_ptr(d, o_d_name_ptr);
+		pb->n = n + 1;
+		pb->d = (__u64)parent;
+	}
+	for (int j = 0; j < MAX_DEPTH; j++) {
+		__u32 n = pb->n, idx;
+		long r;
+		off = pb->off;
+		if (j >= n || off >= PATH_LEN - 1)
+			break;
+		idx = off & (PATH_LEN - 1);
+		pb->buf[idx] = '/';
+		idx = (off + 1) & (PATH_LEN - 1);
+		r = bpf_probe_read_kernel_str(pb->buf + idx, 64, (const void *)pb->names[(n - 1 - j) & (MAX_DEPTH - 1)]);
+		if (r <= 0)
+			break;
+		pb->off = off + r;
+	}
+	off = pb->off;
+	if (off == 0) {
+		pb->buf[0] = '/';
+		off = 1;
+	}
+	off &= PATH_LEN - 1;
+	pb->buf[off] = 0;
+	bpf_probe_read_kernel(out, PATH_LEN, pb->buf);
+	out[PATH_LEN - 1] = 0;
+	return 0;
+}
+
 SEC("kprobe/security_file_open")
 int BPF_KPROBE(pa_kp_file_open, struct file *file)
 {
@@ -756,8 +829,7 @@ int BPF_PROG(pa_lsm_mprotect, struct vm_area_struct *vma, unsigned long reqprot,
 
 /* Refuse a site's process opening another site's files. The dentry walk gives the path from the real root, so
  * a chrooted or jailed process (CageFS) is judged by where the file really is. */
-SEC("lsm/file_open")
-int BPF_PROG(pa_lsm_file_open, struct file *file, int ret)
+static __always_inline int site_file_open(struct file *file, int ret, bool bounded)
 {
 	struct event *e;
 	__u32 own;
@@ -772,7 +844,7 @@ int BPF_PROG(pa_lsm_file_open, struct file *file, int ret)
 	e = new_event(EV_BLOCKED_SITE);
 	if (!e)
 		return 0;
-	if (walk_path(file, e->path) < 0)
+	if ((bounded ? walk_path_bounded(file, e->path) : walk_path(file, e->path)) < 0)
 		return 0;
 	write = BPF_CORE_READ(file, f_mode) & FMODE_WRITE;
 	if (!site_cross(e, own, write))
@@ -780,6 +852,19 @@ int BPF_PROG(pa_lsm_file_open, struct file *file, int ret)
 	e->prot = 1;
 	emit(e);
 	return -EACCES;
+}
+
+SEC("lsm/file_open")
+int BPF_PROG(pa_lsm_file_open, struct file *file, int ret)
+{
+	return site_file_open(file, ret, false);
+}
+
+/* For kernels without bpf_loop (before 5.17). */
+SEC("lsm/file_open")
+int BPF_PROG(pa_lsm_file_open_bounded, struct file *file, int ret)
+{
+	return site_file_open(file, ret, true);
 }
 
 SEC("lsm/mmap_file")

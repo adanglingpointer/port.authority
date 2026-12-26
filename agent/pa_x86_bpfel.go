@@ -37,6 +37,11 @@ type paEvent struct {
 type paPathbuf struct {
 	Names [16]uint64
 	Buf   [512]int8
+	D     uint64
+	Mnt   uint64
+	Vm    uint64
+	N     uint32
+	Off   uint32
 }
 
 type paPrefix struct {
@@ -103,6 +108,7 @@ type paProgramSpecs struct {
 	PaKpMprotect         *ebpf.ProgramSpec `ebpf:"pa_kp_mprotect"`
 	PaKpPtraceCheck      *ebpf.ProgramSpec `ebpf:"pa_kp_ptrace_check"`
 	PaLsmFileOpen        *ebpf.ProgramSpec `ebpf:"pa_lsm_file_open"`
+	PaLsmFileOpenBounded *ebpf.ProgramSpec `ebpf:"pa_lsm_file_open_bounded"`
 	PaLsmMmap            *ebpf.ProgramSpec `ebpf:"pa_lsm_mmap"`
 	PaLsmMprotect        *ebpf.ProgramSpec `ebpf:"pa_lsm_mprotect"`
 	PaLsmPtrace          *ebpf.ProgramSpec `ebpf:"pa_lsm_ptrace"`
@@ -215,6 +221,7 @@ type paPrograms struct {
 	PaKpMprotect         *ebpf.Program `ebpf:"pa_kp_mprotect"`
 	PaKpPtraceCheck      *ebpf.Program `ebpf:"pa_kp_ptrace_check"`
 	PaLsmFileOpen        *ebpf.Program `ebpf:"pa_lsm_file_open"`
+	PaLsmFileOpenBounded *ebpf.Program `ebpf:"pa_lsm_file_open_bounded"`
 	PaLsmMmap            *ebpf.Program `ebpf:"pa_lsm_mmap"`
 	PaLsmMprotect        *ebpf.Program `ebpf:"pa_lsm_mprotect"`
 	PaLsmPtrace          *ebpf.Program `ebpf:"pa_lsm_ptrace"`
@@ -245,6 +252,7 @@ func (p *paPrograms) Close() error {
 		p.PaKpMprotect,
 		p.PaKpPtraceCheck,
 		p.PaLsmFileOpen,
+		p.PaLsmFileOpenBounded,
 		p.PaLsmMmap,
 		p.PaLsmMprotect,
 		p.PaLsmPtrace,
