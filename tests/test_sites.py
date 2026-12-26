@@ -168,3 +168,25 @@ def test_site_mode_needs_the_setting_the_lsm_and_active_blocking(tmp_path):
     s, _ = _sensor(tmp_path, tmp_path, site_block=True, block=False)
     s.ready = {"blocking": False, "hooks": {"pa_lsm_file_open": "lsm"}}
     assert s.site_mode()[0] == 1
+
+
+def test_sensor_discovers_sites_under_the_containers_host_root(tmp_path):
+    # In Docker the image has no /var/www: the host's / is mounted read-only (e.g. /host) and named in
+    # [compliance] host_root. Site discovery must look there, and the roots it hands the kernel stay host paths.
+    r = tmp_path / "host"
+    _passwd(r, ("exuser", ME))
+    _mk(r, "/var/www/vhosts/example.com/httpdocs")
+
+    class Compliance:
+        host_root = str(r)
+
+    class DaemonCfg:
+        compliance = Compliance()
+
+    s = EbpfSensor(lambda: EbpfConfig(), lambda: RuntimeConfig(), lambda: MemoryConfig(), lambda *a: None,
+                   state_dir=str(tmp_path), daemon_cfg_getter=lambda: DaemonCfg())
+    rep = s.sites_report()
+    assert [x["name"] for x in rep["sites"]] == ["example.com"]
+    assert rep["sites"][0]["folders"][0] == "/var/www/vhosts/example.com/"
+    s.host_root = "/nonexistent-explicit-root"                     # an explicit root still wins
+    assert s.sites_report()["sites"] == []

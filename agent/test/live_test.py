@@ -216,6 +216,11 @@ def main() -> int:
     time.sleep(0.3)
     as_site_user(b + "wp-config.php")
     check("site boundaries: an allowed pair stays quiet", expect("site", timeout=1.0) is None)
+    if os.environ.get("PA_EBPF_BOUNDED_WALK") == "1" and blocking:
+        # the point of this run: the bounded program must load and work wherever the BPF LSM is active
+        check("site blocking loads with the bounded-loop walk (kernels before 5.17)",
+              hooks.get("pa_lsm_file_open") == "lsm" and "bounded" in hooks.get("pa_lsm_file_open_walk", ""),
+              hooks.get("pa_lsm_file_open", "")[:400])
     if hooks.get("pa_lsm_file_open") == "lsm":
         cmd({"op": "sites", **sites, "mode": 2})
         time.sleep(0.3)

@@ -166,6 +166,14 @@ class EbpfSensor:
     def cfg(self) -> EbpfConfig:
         return self._cfg()
 
+    def _root(self, daemon_cfg: object = None) -> str:
+        """Where the host's / is for site discovery: given explicitly, else [compliance] host_root, which a
+        container sets to where it mounts the host's / read-only (the image itself has no site folders)."""
+        if self.host_root != "/":
+            return self.host_root
+        root = getattr(getattr(daemon_cfg, "compliance", None), "host_root", "/")
+        return root if isinstance(root, str) and root.startswith("/") else "/"
+
     # ------------------------------------------------------------------ baseline
     def _load(self) -> None:
         def parse(data: dict):
@@ -331,7 +339,8 @@ class EbpfSensor:
             from ..sca import Host
             from ..sites import discover
             daemon_cfg = self._daemon_cfg() if self._daemon_cfg is not None else None
-            table = self.sites = discover(Host(self.host_root, daemon_cfg=daemon_cfg), cfg.sites, cfg.site_shared)
+            table = self.sites = discover(Host(self._root(daemon_cfg), daemon_cfg=daemon_cfg), cfg.sites,
+                                          cfg.site_shared)
             self._sites_at = now
         mode = self.site_mode()[0]
         cmd = table.agent_command(mode, cfg.site_allow)
@@ -595,7 +604,8 @@ class EbpfSensor:
             from ..sca import Host
             from ..sites import discover
             daemon_cfg = self._daemon_cfg() if self._daemon_cfg is not None else None
-            table = discover(Host(self.host_root, daemon_cfg=daemon_cfg), self.cfg.sites, self.cfg.site_shared)
+            table = discover(Host(self._root(daemon_cfg), daemon_cfg=daemon_cfg), self.cfg.sites,
+                             self.cfg.site_shared)
         return {"state": self.site_mode()[1], "sites": table.summary(), "shared": table.shared,
                 "skipped": table.skipped, "allow": list(self.cfg.site_allow)}
 
