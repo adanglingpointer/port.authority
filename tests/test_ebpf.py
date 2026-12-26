@@ -117,6 +117,21 @@ def test_helpers():
     assert path_class("/home/alice/.ssh/id_rsa") == "/home/*/.ssh/id_rsa"
     assert path_class("/proc/1234/mem") == "/proc/*/mem"
     assert dest_class("203.0.113.77", 443) == "203.0.113.0/24:443" and dest_class("127.0.0.1", 80) is None
+    assert dest_class("172.66.151.190", 0) is None  # getaddrinfo's address-selection probe: nothing is sent
+
+
+def test_address_selection_probe_is_not_an_unusual_connection(tmp_path):
+    now = [1000.0]
+    s, hits = sensor(tmp_path, clock=lambda: now[0])
+    s.handle({"type": "connect", "pid": 0, "comm": "smtpd", "exe": "/usr/libexec/postfix/smtpd", "addr": "10.0.0.5",
+              "port": 25})
+    now[0] += 61  # learning over
+    s.handle({"type": "connect", "pid": 0, "comm": "smtpd", "exe": "/usr/libexec/postfix/smtpd",
+              "addr": "172.66.151.190", "port": 0})
+    assert hits == []
+    s.handle({"type": "connect", "pid": 0, "comm": "smtpd", "exe": "/usr/libexec/postfix/smtpd",
+              "addr": "172.66.151.190", "port": 4444})
+    assert len(hits) == 1 and "unusual connection" in hits[0][1]
 
 
 # ---------------------------------------------------------------- process selection
