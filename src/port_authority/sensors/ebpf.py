@@ -60,6 +60,7 @@ if TYPE_CHECKING:  # pragma: no cover
 log = logging.getLogger(__name__)
 
 F_WATCH, F_PROTECT, F_BLOCK_EXECMEM, F_BLOCK_INJECT = 1, 2, 4, 8
+LSM_LIST = "/sys/kernel/security/lsm"  # the kernel's active security modules (securityfs)
 SEARCH_PATHS = ("/usr/lib/port-authority/pa-ebpf", "/usr/libexec/port-authority/pa-ebpf",
                 "/opt/port-authority/bin/pa-ebpf")
 PERSISTENCE = ("/etc/cron", "/var/spool/cron", "/etc/systemd/", "/lib/systemd/", "/etc/profile.d/", "/root/.ssh/",
@@ -233,6 +234,11 @@ class EbpfSensor:
             return False, f"agent not running: {self.error}"
         if not (self.ready and self.ready.get("blocking")):
             if self.ready is not None and not self.ready.get("bpf_lsm", True):
+                if not os.path.exists(LSM_LIST):
+                    # securityfs is not mounted here (a container without /sys/kernel/security):
+                    # the host may well have the BPF LSM, the agent just cannot see it
+                    return False, (f"cannot read {LSM_LIST}: mount /sys/kernel/security into the container "
+                                   "(read-only) so the agent can see whether the BPF LSM is loaded")
                 return False, "BPF LSM not loaded (add bpf to lsm= on the kernel command line)"
             return False, "unavailable (BPF LSM inactive or not permitted)"
         if cfg.block is True:
