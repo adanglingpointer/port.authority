@@ -75,6 +75,9 @@ All notable changes to this project are documented here. The format follows
   /admin/config.php every hour for two days and scored 85 every time. A browser on a real FreePBX is untouched.
 
 ### Fixed
+- Requests through Cloudflare (or another trusted proxy) that score below the blocking threshold now name the
+  visitor in the event ("via shared proxy (cloudflare) for visitor ..."), and the event's country is the
+  visitor's, not the edge's. Before, such events named only the Cloudflare edge address.
 - eBPF site boundaries on kernels before 5.17 (Ubuntu 20.04/22.04 HWE 5.15, Debian 11/12): the blocking
   hook was refused ("invalid func unknown#181", `bpf_loop`), so `site_block` could never refuse an open. A
   bounded-loop version now loads there instead, and CI runs the live test with it too.
