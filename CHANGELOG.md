@@ -93,6 +93,23 @@ All notable changes to this project are documented here. The format follows
   /admin/config.php every hour for two days and scored 85 every time. A browser on a real FreePBX is untouched.
 
 ### Fixed
+- RHEL 8 and its rebuilds (Rocky, Alma, Oracle Linux 8) and Ubuntu 20.04, which ship nftables 0.9.3: the firewall
+  table failed to load as soon as a threat-intel or country list had entries, the nft-ingress fast path failed
+  with any deny entry, and the DoS guard never loaded (its error blamed the kernel). nft 0.9.x cannot add elements
+  to a set created in the same transaction that deletes the old table; the elements are now written inline.
+- Alpine: SSH brute-force detection sat idle with the default settings. busybox syslogd writes sshd to
+  `/var/log/messages`, which was not read; it now is when neither `/var/log/auth.log` nor `/var/log/secure`
+  exists. Mail logs are also found in `/var/log/mail` (openSUSE/SLES).
+- Installer: Ubuntu 20.04 failed with "no Python >= 3.9" (python3 is 3.8 there; `python3.9` is installed now);
+  Oracle Linux 8 and 10 did not enable their CodeReady Builder repository, so packet inspection was skipped; on
+  Arch it ran `pacman -Sy` (a partial upgrade, unsupported there) and now installs without refreshing; the
+  harmless "skip creation of man page" warnings from images without man pages are no longer shown.
+- `.rpm` package: could not be installed on RHEL 8 and its rebuilds or SLES/openSUSE Leap 15 (it required
+  python3 >= 3.9, and python3 is 3.6 there); it now also accepts python3.11 / python311. The `.deb` accepts
+  python3.9 on Ubuntu 20.04. Python 3.14 is preferred where it is installed.
+- CI: Python 3.14 (Fedora 43+, Ubuntu 26.04, Arch) joins the test matrix, and a new weekly workflow
+  (`distros.yml`) runs the installer, the whole suite as root (live nftables tests with each release's own nft)
+  and a probe on 31 distribution releases, and installs the built packages with each package manager.
 - `port-authority ebpf status` no longer prints the whole BPF verifier log when site boundaries use the
   bounded-loop walk; it says why in one line ("bounded loop (no bpf_loop on this kernel)").
 - Saving setup again on the dashboard dropped the alert channels and web logs that the first run set up, and

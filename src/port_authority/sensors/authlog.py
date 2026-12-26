@@ -10,7 +10,8 @@ Sources:
 * ``journald`` (preferred): matches on the *trusted* ``_COMM`` / ``_SYSTEMD_UNIT`` fields that
   journald records itself, so a local user cannot forge sshd messages with ``logger -t sshd``
   to get an innocent address banned.
-* ``file``: ``/var/log/auth.log`` (Debian/Ubuntu), ``/var/log/secure`` (RHEL), ``/var/log/mail.log``.
+* ``file``: ``/var/log/auth.log`` (Debian/Ubuntu), ``/var/log/secure`` (RHEL), ``/var/log/mail.log``,
+  ``/var/log/mail`` (openSUSE), and ``/var/log/messages`` when none of those exists (Alpine's busybox syslogd).
   Syslog files can be written by any local process, so forged entries are possible; allowlist
   and ``never_ban`` your admin addresses.
 """
@@ -106,9 +107,13 @@ def journal_service(entry: journal.Entry) -> Optional[str]:
 
 DEFAULT_FILES = {
     "sshd": ["/var/log/auth.log", "/var/log/secure"],
-    "postfix": ["/var/log/mail.log", "/var/log/maillog"],
-    "dovecot": ["/var/log/mail.log", "/var/log/maillog", "/var/log/dovecot.log"],
+    "postfix": ["/var/log/mail.log", "/var/log/maillog", "/var/log/mail"],  # /var/log/mail: openSUSE/SLES rsyslog
+    "dovecot": ["/var/log/mail.log", "/var/log/maillog", "/var/log/mail", "/var/log/dovecot.log"],
 }
+# Read only when none of a service's own files exists: busybox syslogd (Alpine), and syslog setups without an
+# auth/mail split (Gentoo, Void, Slackware), write everything there. Lines from other programs are skipped by
+# their program name (SERVICE_TAGS), so the rest of the file does not matter.
+FALLBACK_FILES = ["/var/log/messages"]
 
 
 @dataclass
@@ -243,9 +248,10 @@ class AuthlogSensor:
             return list(self.cfg.paths)
         seen: List[str] = []
         for service in self.cfg.services:
-            for path in DEFAULT_FILES[service]:
-                if os.path.exists(path) and path not in seen:
-                    seen.append(path)
+            found = [path for path in DEFAULT_FILES[service] if os.path.exists(path)]
+            if not found:
+                found = [path for path in FALLBACK_FILES if os.path.exists(path)]
+            seen.extend(path for path in found if path not in seen)
         return seen
 
     def _resolve_source(self) -> str:

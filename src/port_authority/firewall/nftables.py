@@ -39,7 +39,6 @@ from ..lists import Ban, ListEntry, ListManager
 log = logging.getLogger(__name__)
 
 CONNTRACK_ACCT = "/proc/sys/net/netfilter/nf_conntrack_acct"
-CHUNK = 5000
 # extra interval sets managed by intel/geo: name -> drop comment
 EXTRA_SETS = ("intel_in", "intel_out", "geo_block", "geo_allow")
 _METER_TIMEOUT = {"second": "10s", "minute": "2m", "hour": "2h", "day": "2d"}
@@ -177,6 +176,9 @@ class NftablesFirewall:
     # ---------------------------------------------------------------- rendering
     @staticmethod
     def _set_block(name: str, family: int, elements: List[str], kind: str = "interval", size: int = 0) -> str:
+        """One set, with its elements inline. Not as "add element" lines after the table: in the same
+        transaction as "delete table", nft 0.9.x (RHEL 8 and its rebuilds, Ubuntu 20.04) looks the set up in
+        the table being deleted and fails ("No such file or directory", or "interval overlaps" on a reload)."""
         addr_type = "ipv4_addr" if family == 4 else "ipv6_addr"
         flags = {
             "interval": "flags interval; auto-merge;",
@@ -274,10 +276,6 @@ class NftablesFirewall:
                 rules.append(f'{rl.protocol} dport {{ {ports} }} ct state new {limit} counter drop comment "pa-ratelimit"')
         return sets, rules
 
-    def _chunked_adds(self, family_table: str, name: str, elements: List[str]) -> List[str]:
-        return [f"add element {family_table} {name} {{ {', '.join(elements[i:i + CHUNK])} }}"
-                for i in range(0, len(elements), CHUNK)]
-
     def render(self, lists: ListManager, *, inspect: bool = True, now: Optional[float] = None) -> str:
         now = now or time.time()
         allow = collapse(e.network for e in lists.entries("allow"))
@@ -307,7 +305,7 @@ class NftablesFirewall:
             lines.append(self._set_block("ban_v6_net", 6, ban_sets["ban_v6_net"], kind="timeout", size=self.ban_set_size))
         for name in EXTRA_SETS:
             for v in (4, 6):
-                lines.append(self._set_block(f"{name}_v{v}", v, []))
+                lines.append(self._set_block(f"{name}_v{v}", v, self.extra[name][v]))
         if self.throttle_rate:
             for v in (4, 6):
                 lines.append(self._set_block(f"throttle_v{v}", v, throttles[v], kind="timeout", size=self.ban_set_size))
@@ -408,10 +406,6 @@ class NftablesFirewall:
         lines += self._render_shield()
         lines.append("}")
 
-        for name in EXTRA_SETS:
-            for v in (4, 6):
-                lines += self._chunked_adds(ft, f"{name}_v{v}", self.extra[name][v])
-
         lines += self._render_fastpath(allow, deny, bans, ban_sets["ban_v6_net"])
         lines.append("")
         return "\n".join(lines)
@@ -440,9 +434,11 @@ class NftablesFirewall:
         if fp is None or fp.mode != "nft-ingress":
             return out
         out.append(f"table {ft} {{")
+        block = collapse(deny[4] + deny[6] + self.extra["intel_in"][4] + self.extra["intel_in"][6]
+                         + self.extra["geo_block"][4] + self.extra["geo_block"][6])
         for v in (4, 6):
             out.append(self._set_block(f"allow_v{v}", v, allow[v]))
-            out.append(self._set_block(f"block_v{v}", v, []))
+            out.append(self._set_block(f"block_v{v}", v, block[v]))
             out.append(self._set_block(f"ban_v{v}", v, bans[v], kind="timeout", size=self.ban_set_size))
         if self.v6_prefix:
             out.append(self._set_block("ban_v6_net", 6, list(ban_net), kind="timeout", size=self.ban_set_size))
@@ -461,10 +457,6 @@ class NftablesFirewall:
                 "\t}",
             ]
         out.append("}")
-        block = collapse(deny[4] + deny[6] + self.extra["intel_in"][4] + self.extra["intel_in"][6]
-                         + self.extra["geo_block"][4] + self.extra["geo_block"][6])
-        for v in (4, 6):
-            out += self._chunked_adds(ft, f"block_v{v}", block[v])
         return out
 
     # ---------------------------------------------------------------- operations

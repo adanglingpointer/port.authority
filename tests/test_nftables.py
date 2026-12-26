@@ -195,7 +195,9 @@ def test_prefix_ban_rules_load_in_a_real_kernel(tmp_path):
         pytest.skip("needs root and a network namespace")
     assert proc.returncode == 0, proc.stderr
     assert "2001:db8:1:2::" in proc.stdout and "2001:db8:9:9::" in proc.stdout and "size 2000" in proc.stdout
-    assert "ip6 saddr & ffff:ffff:ffff:ffff:: == @ban_v6_net" in proc.stdout       # as the kernel lists it back
+    # as nft lists it back. nft 0.9.x (RHEL 8, Ubuntu 20.04) prints the same bytecode (load, mask, lookup) as
+    # "ip6 saddr @ban_v6_net/64"
+    assert re.search(r"ip6 saddr (& ffff:ffff:ffff:ffff:: == @ban_v6_net|@ban_v6_net/64)", proc.stdout), proc.stdout
     assert "overfill-rc=1" in proc.stdout                             # 2,084 more elements do not fit into 2,000
 
 
@@ -272,4 +274,5 @@ def test_per_prefix_throttles_meters_and_tarpit_load_in_a_real_kernel(tmp_path):
     listed = proc.stdout
     assert "@throttle_v6_net" in listed and "2001:db8:4:4::" in listed
     assert re.search(r"update @rl0_v6 \{ ip6 saddr & ffff:ffff:ffff:ffff:: limit rate over 5/minute", listed), listed
-    assert re.search(r"ip6 saddr & ffff:ffff:ffff:ffff:: (== )?@ban_v6_net tcp dport 22 redirect to :2222", listed), listed
+    assert re.search(r"ip6 saddr (& ffff:ffff:ffff:ffff:: (== )?@ban_v6_net|@ban_v6_net/64) tcp dport 22 redirect to :2222",
+                     listed), listed
