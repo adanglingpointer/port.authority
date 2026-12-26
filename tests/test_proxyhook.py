@@ -20,6 +20,16 @@ def solve(token: str) -> str:
     return str(n)
 
 
+def wrong(token: str) -> str:
+    """An answer that does not meet the difficulty. A fixed guess like "x" meets a 10-bit target once in 1024
+    random challenges (CI, 26 Dec 2026), so look for one that provably fails."""
+    data = json.loads(_unb64(token.split(".")[0]))
+    n = 0
+    while leading_zero_bits(hashlib.sha256(f"{data['c']}:x{n}".encode()).digest()) >= data["d"]:
+        n += 1
+    return f"x{n}"
+
+
 def test_challenger_tokens():
     now = [1000.0]
     c = Challenger(b"k" * 32, clock=lambda: now[0])
@@ -29,7 +39,7 @@ def test_challenger_tokens():
     assert not c.check_pass(p[:-2] + "xx", "198.51.100.5", "UA")   # tampered
     assert not c.check_pass(p, "198.51.100.5", "UA", kind="password")
     t = c.issue_pow("198.51.100.5", 10)
-    assert c.check_pow(t, solve(t), "198.51.100.5") and not c.check_pow(t, "x", "198.51.100.5")
+    assert c.check_pow(t, solve(t), "198.51.100.5") and not c.check_pow(t, wrong(t), "198.51.100.5")
     now[0] += 61
     assert not c.check_pass(p, "198.51.100.5", "UA")               # expired
     assert leading_zero_bits(b"\x00\x0f") == 12
