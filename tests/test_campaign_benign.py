@@ -122,3 +122,26 @@ def test_dos_guard_exempts_cloudflare_edges():
     cfg.dos.mode = "block"
     plan = make_plan(cfg, "enforce")
     assert "172.64.0.0/13" in plan.exempt and "104.16.0.0/13" in plan.exempt
+
+
+# Live decoy, 26 Dec 2026: a Cloudflare edge was flagged (below the blocking score) for one visitor's request and
+# the record named only the edge, so the visitor could not be looked up or reviewed.
+def test_flagged_request_through_cloudflare_names_the_visitor():
+    pipeline, lists = _pipeline()
+    seen = []
+    pipeline.geo_lookup = lambda ip: seen.append(ip) or "us"
+    req = (b"GET / HTTP/1.1\r\nHost: example.org\r\nCF-Connecting-IP: 203.0.113.51\r\n"
+           b"User-Agent: zgrab/0.x\r\n\r\n")
+    d = pipeline.evaluate(pkt("172.70.94.83", req))
+    assert d.score and not d.would_block, d
+    assert "via shared proxy (cloudflare) for visitor 203.0.113.51" in d.reasons, d.reasons
+    assert seen == ["203.0.113.51"]
+    assert not lists.is_banned("172.70.94.83")
+
+
+def test_direct_flagged_request_has_no_proxy_note():
+    pipeline, _ = _pipeline()
+    req = (b"GET / HTTP/1.1\r\nHost: example.org\r\nCF-Connecting-IP: 203.0.113.51\r\n"
+           b"User-Agent: zgrab/0.x\r\n\r\n")
+    d = pipeline.evaluate(pkt("198.51.100.67", req))
+    assert not any("shared proxy" in r for r in d.reasons), d.reasons
