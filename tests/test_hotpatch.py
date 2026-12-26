@@ -81,6 +81,14 @@ def fake_proc(tmp_path, pid, maps, exe="java", sigcgt="0000000000000004", nspid=
     os.symlink(f"/usr/bin/{exe}", d / "exe")
 
 
+
+@pytest.fixture
+def own_pid_outside_fake_proc(monkeypatch):
+    """The code skips its own pid. The fake /proc trees use small pids (100, 200 ...), which the test process
+    itself can have in a fresh container, so it must not look like one of them."""
+    monkeypatch.setattr(os, "getpid", lambda: 4_000_000)
+
+@pytest.mark.usefixtures("own_pid_outside_fake_proc")
 def test_process_info(tmp_path):
     fake_proc(tmp_path, 100, "7f00 r-xp 0 0 0 /usr/lib/jvm/lib/server/libjvm.so\n", nspid=7)
     fake_proc(tmp_path, 200, "7f00 r-xp 0 0 0 /usr/lib/x86_64-linux-gnu/libpython3.14.so.1.0\n", exe="python3")
