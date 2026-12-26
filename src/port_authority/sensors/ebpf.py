@@ -85,6 +85,12 @@ def path_class(path: str) -> str:
 
 
 def dest_class(addr: str, port: int) -> Optional[str]:
+    """The /24 (/48) and port a connection went to, or None when there is nothing to judge. Port 0 is never a
+    connection: glibc's getaddrinfo() connects a UDP socket to port 0 to choose the source address it would use
+    (RFC 6724 sorting) and sends nothing (live, 26 Dec 2026: Postfix smtpd "connected to" Cloudflare :0 twice
+    while resolving a client's name)."""
+    if port == 0:
+        return None
     try:
         ip = ipaddress.ip_address(addr)
     except ValueError:
