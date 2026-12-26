@@ -133,6 +133,11 @@ struct {
 struct pathbuf {
 	__u64 names[MAX_DEPTH];
 	char buf[PATH_LEN * 2]; /* headroom so the verifier can prove every masked write is in bounds */
+	/* walk_path_bounded keeps its state here, not on the stack: values read back from a map are not
+	 * tracked exactly, so the verifier sees each loop step's branches as the same state and prunes them
+	 * (on the stack, every distinct depth was a new state and the 1M-instruction limit was hit) */
+	__u64 d, mnt, vm;
+	__u32 n, off;
 };
 
 struct {
@@ -671,43 +676,45 @@ static __always_inline int walk_path_bounded(struct file *file, char *out)
 {
 	__u32 zero = 0;
 	struct pathbuf *pb = bpf_map_lookup_elem(&pathscratch, &zero);
-	struct vfsmount *vm;
-	void *mnt, *d;
-	__u32 n = 0, off = 0;
 	__u32 o_mnt_root = bpf_core_field_offset(struct vfsmount, mnt_root);
 	__u32 o_mnt_parent = bpf_core_field_offset(struct mount, mnt_parent);
 	__u32 o_mnt_mountpoint = bpf_core_field_offset(struct mount, mnt_mountpoint);
 	__u32 o_mount_mnt = bpf_core_field_offset(struct mount, mnt);
 	__u32 o_d_parent = bpf_core_field_offset(struct dentry, d_parent);
 	__u32 o_d_name_ptr = bpf_core_field_offset(struct dentry, d_name) + bpf_core_field_offset(struct qstr, name);
+	__u32 off;
 	if (!pb)
 		return -1;
-	vm = BPF_CORE_READ(file, f_path.mnt);
-	mnt = (void *)vm - o_mount_mnt;
-	d = BPF_CORE_READ(file, f_path.dentry);
+	pb->vm = (__u64)BPF_CORE_READ(file, f_path.mnt);
+	pb->mnt = pb->vm - o_mount_mnt;
+	pb->d = (__u64)BPF_CORE_READ(file, f_path.dentry);
+	pb->n = 0;
+	pb->off = 0;
 	for (int i = 0; i < MAX_DEPTH * 2; i++) {
-		void *parent, *mnt_root = rd_ptr(vm, o_mnt_root);
+		void *d = (void *)pb->d, *mnt = (void *)pb->mnt, *parent;
+		__u32 n = pb->n;
 		if (!d || !mnt)
 			break;
-		if (d == mnt_root) {
+		if (d == rd_ptr((void *)pb->vm, o_mnt_root)) {
 			void *mnt_parent = rd_ptr(mnt, o_mnt_parent);
 			if (!mnt_parent || mnt_parent == mnt)
 				break; /* the real root */
-			d = rd_ptr(mnt, o_mnt_mountpoint);
-			mnt = mnt_parent;
-			vm = mnt_parent + o_mount_mnt;
+			pb->d = (__u64)rd_ptr(mnt, o_mnt_mountpoint);
+			pb->mnt = (__u64)mnt_parent;
+			pb->vm = (__u64)mnt_parent + o_mount_mnt;
 			continue;
 		}
 		parent = rd_ptr(d, o_d_parent);
 		if (!parent || parent == d || n >= MAX_DEPTH)
 			break;
 		pb->names[n & (MAX_DEPTH - 1)] = (__u64)rd_ptr(d, o_d_name_ptr);
-		n++;
-		d = parent;
+		pb->n = n + 1;
+		pb->d = (__u64)parent;
 	}
 	for (int j = 0; j < MAX_DEPTH; j++) {
-		__u32 idx;
+		__u32 n = pb->n, idx;
 		long r;
+		off = pb->off;
 		if (j >= n || off >= PATH_LEN - 1)
 			break;
 		idx = off & (PATH_LEN - 1);
@@ -716,8 +723,9 @@ static __always_inline int walk_path_bounded(struct file *file, char *out)
 		r = bpf_probe_read_kernel_str(pb->buf + idx, 64, (const void *)pb->names[(n - 1 - j) & (MAX_DEPTH - 1)]);
 		if (r <= 0)
 			break;
-		off += r;
+		pb->off = off + r;
 	}
+	off = pb->off;
 	if (off == 0) {
 		pb->buf[0] = '/';
 		off = 1;

@@ -37,6 +37,11 @@ type paEvent struct {
 type paPathbuf struct {
 	Names [16]uint64
 	Buf   [512]int8
+	D     uint64
+	Mnt   uint64
+	Vm    uint64
+	N     uint32
+	Off   uint32
 }
 
 type paPrefix struct {
