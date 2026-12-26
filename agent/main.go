@@ -269,7 +269,7 @@ func (l *loader) attach(block, shieldsOnly bool) (links []link.Link, status map[
 			status["pa_lsm_file_open"] = "lsm"
 		} else if berr := add("pa_lsm_file_open_bounded", lsmAttach); berr == nil {
 			status["pa_lsm_file_open"] = "lsm"
-			status["pa_lsm_file_open_walk"] = "bounded loop (bpf_loop: " + err.Error() + ")"
+			status["pa_lsm_file_open_walk"] = walkReason(err)
 		} else {
 			status["pa_lsm_file_open"] = "unavailable: " + err.Error() + "; bounded: " + berr.Error()
 		}
@@ -285,6 +285,25 @@ func (l *loader) attach(block, shieldsOnly bool) (links []link.Link, status map[
 		}
 	}
 	return links, status, blocking
+}
+
+// walkReason says in one line why the bounded walk is used. The bpf_loop program's verifier log can run to
+// hundreds of lines; the status shows the cause, not the log.
+func walkReason(err error) string {
+	msg := err.Error()
+	switch {
+	case strings.Contains(msg, "unknown#181"), strings.Contains(msg, "bpf_loop#181"):
+		return "bounded loop (no bpf_loop on this kernel)"
+	case strings.Contains(msg, "PA_EBPF_BOUNDED_WALK"):
+		return "bounded loop (" + msg + ")"
+	}
+	if i := strings.IndexAny(msg, "\n|"); i > 0 {
+		msg = strings.TrimSpace(msg[:i])
+	}
+	if len(msg) > 160 {
+		msg = msg[:160] + "..."
+	}
+	return "bounded loop (bpf_loop refused: " + msg + ")"
 }
 
 // kernelRefusesRoleChange reports whether the running kernel carries the fix for CVE-2026-143204

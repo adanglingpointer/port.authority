@@ -93,6 +93,8 @@ All notable changes to this project are documented here. The format follows
   /admin/config.php every hour for two days and scored 85 every time. A browser on a real FreePBX is untouched.
 
 ### Fixed
+- `port-authority ebpf status` no longer prints the whole BPF verifier log when site boundaries use the
+  bounded-loop walk; it says why in one line ("bounded loop (no bpf_loop on this kernel)").
 - Saving setup again on the dashboard dropped the alert channels and web logs that the first run set up, and
   turned the dashboard off at the next restart. The form now starts from the earlier answers, and an empty
   secret field keeps the stored secret. In the terminal, the logs setup added are offered again.

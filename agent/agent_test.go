@@ -3,6 +3,7 @@ package main
 import (
 	"bytes"
 	"encoding/json"
+	"errors"
 	"os"
 	"strings"
 	"testing"
@@ -116,5 +117,22 @@ func TestDescribeSiteEvent(t *testing.T) {
 	m := a.describe(&ev)
 	if m["type"] != "blocked_site" || m["path"] != p || m["site"] != uint32(3) || m["other_site"] != uint32(7) || m["write"] != true {
 		t.Fatalf("%v", m)
+	}
+}
+
+func TestWalkReasonIsOneShortLine(t *testing.T) {
+	long := errors.New("program pa_lsm_file_open: load program: invalid argument: invalid func unknown#181 " +
+		"(351 line(s) omitted): 150: (b7) r4 = 0 | 151: (85) call unknown#181 | invalid func unknown#181")
+	if got := walkReason(long); got != "bounded loop (no bpf_loop on this kernel)" {
+		t.Fatalf("5.15 refusal: %q", got)
+	}
+	if got := walkReason(errors.New("skipped (PA_EBPF_BOUNDED_WALK=1)")); got != "bounded loop (skipped (PA_EBPF_BOUNDED_WALK=1))" {
+		t.Fatalf("forced: %q", got)
+	}
+	other := errors.New("load program: permission denied: R1 invalid mem access | 12: (85) call x | " + strings.Repeat("y", 500))
+	got := walkReason(other)
+	if !strings.HasPrefix(got, "bounded loop (bpf_loop refused: load program: permission denied") || len(got) > 200 ||
+		strings.Contains(got, "|") {
+		t.Fatalf("other refusal: %q", got)
 	}
 }
