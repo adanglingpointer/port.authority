@@ -6,6 +6,15 @@ All notable changes to this project are documented here. The format follows
 ## [Unreleased]
 
 ### Added
+- Automatic updates for hosts installed with `scripts/install.sh`: `port-authority-update.timer` looks for a new
+  GitHub release every 6 hours at a random time and installs it once it has been out for 24 hours (releases marked
+  `[security]` at once). Every release must carry an Ed25519 signature on its `SHA256SUMS` from a key built into
+  the installed program; the new code must load the live configuration before anything changes; after the
+  restart the daemon must answer with the new version and its firewall table, or the previous version is put back.
+  The daemon raises an alert for each install, rollback or refused release. Off switch:
+  `sudo port-authority update --auto off` (or `[updates] auto_install = false`, or `install.sh --no-auto-update`);
+  `sudo port-authority update --install` installs now. Package and container installs are told about releases.
+  The release workflow signs with the `RELEASE_SIGNING_KEY` secret (`scripts/release-key.py`). docs/updates.md
 - Site boundaries in the eBPF agent: a process running as one site's user (a PHP-FPM pool, a Node.js or Python
   app) that opens a file in another site's folders is reported at once (`[ebpf] site_score`, 90). With
   `site_block = true`, kernel blocking active and the BPF LSM loaded, a new `lsm/file_open` program refuses the

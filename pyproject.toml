@@ -38,7 +38,7 @@ port-authority = "port_authority.cli:main"
 where = ["src"]
 
 [tool.setuptools.package-data]
-port_authority = ["models/*.json.gz", "web/*.html", "web/*.js", "web/*.css", "data/*.jar"]
+port_authority = ["models/*.json.gz", "web/*.html", "web/*.js", "web/*.css", "data/*.jar", "data/*.pub"]
 
 [tool.pytest.ini_options]
 testpaths = ["tests"]

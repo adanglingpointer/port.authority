@@ -1,0 +1,13 @@
+[Unit]
+Description=port.authority - look for a new signed release every 6 hours (docs/updates.md)
+
+[Timer]
+# Every 6 hours at a random time, so a release does not reach every host at once. A normal release is installed
+# once it has been out for [updates] delay (24h); releases marked [security] are installed at the next run.
+OnCalendar=00/6:00
+RandomizedDelaySec=6h
+OnBootSec=30min
+Persistent=true
+
+[Install]
+WantedBy=timers.target

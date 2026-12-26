@@ -153,7 +153,7 @@ def test_update_is_announced_once_and_nothing_is_installed():
     assert st["update_available"] and st["latest"] == "v0.2.0"
     assert calls == ["https://api.github.com/repos/acme/port-authority/releases/latest"]
     c.check()
-    assert len(alerts) == 1 and alerts[0]["kind"] == "update" and "does not update itself" in alerts[0]["body"]
+    assert len(alerts) == 1 and alerts[0]["kind"] == "update" and "docs/updates.md" in alerts[0]["body"]
 
 
 def test_no_update_and_bad_answers():
@@ -166,8 +166,8 @@ def test_no_update_and_bad_answers():
 
 
 def test_updates_config():
-    assert UpdatesConfig().enabled is False
-    for bad in ({"enabled": True}, {"repo": "no-slash"}, {"repo": "a/b/../c"}, {"repo": "a/b", "interval": "5m"}):
+    assert UpdatesConfig().enabled is True and UpdatesConfig().auto_install is True
+    for bad in ({"enabled": True, "repo": ""}, {"repo": "no-slash"}, {"repo": "a/b/../c"}, {"repo": "a/b", "interval": "5m"}):
         with pytest.raises(ConfigError):
             UpdatesConfig(**bad)
 
@@ -267,10 +267,11 @@ def test_readiness_summary_sends_counts_not_payloads(daemon):
 
 
 def test_status_shows_profile_and_update(daemon):
+    daemon.cfg.updates = UpdatesConfig(enabled=False)
     st = call(daemon, 1001, "status")["result"]["protect"]
     assert st["profile"]["profile"] in ("full", "lite") and st["update"] is None
     assert call(daemon, 1001, "update.status")["result"]["enabled"] is False
     assert not call(daemon, 1001, "update.check")["ok"]
     from port_authority.cli_protect import render_profile, render_update
     assert "profile:" in render_profile(call(daemon, 1001, "status")["result"])
-    assert "update check is off" in render_update(call(daemon, 1001, "update.status")["result"])
+    assert "update checks are off" in render_update(call(daemon, 1001, "update.status")["result"])

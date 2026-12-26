@@ -1,0 +1,19 @@
+[Unit]
+Description=port.authority - install a new signed release if one is ready (docs/updates.md)
+Documentation=https://github.com/adanglingpointer/port.authority/blob/main/docs/updates.md
+After=network-online.target
+Wants=network-online.target
+ConditionPathExists=/opt/port-authority/venv/bin/port-authority
+
+[Service]
+Type=oneshot
+# Does nothing when [updates] auto_install = false (sudo port-authority update --auto off).
+# Runs as root outside the daemon's sandbox: it replaces /opt/port-authority/venv, the pa-ebpf agent and these
+# unit files, and restarts port-authority.service. Every release must carry a valid Ed25519 signature.
+ExecStart=/opt/port-authority/venv/bin/port-authority update --run
+TimeoutStartSec=30min
+Nice=10
+IOSchedulingClass=idle
+PrivateTmp=yes
+ProtectHome=yes
+NoNewPrivileges=yes

@@ -1,0 +1,7 @@
+#!/bin/sh
+# port.authority automatic installs on systems without systemd (Alpine, Gentoo, Artix): installed as
+# /etc/periodic/daily/port-authority-update by scripts/install.sh. Does nothing with [updates] auto_install = false.
+# A random wait of up to 6 hours spreads hosts out. docs/updates.md
+[ -x /opt/port-authority/venv/bin/port-authority ] || exit 0
+sleep "$(awk 'BEGIN { srand(); print int(rand() * 21600) }')"
+exec /opt/port-authority/venv/bin/port-authority update --run >>/var/log/port-authority-update.log 2>&1

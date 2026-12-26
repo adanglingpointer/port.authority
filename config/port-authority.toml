@@ -863,11 +863,19 @@ emergency_severities = ["critical"]          # critical = attack followed by pos
 emergency_duration = "1h"
 emergency_max_per_day = 2
 
-# Update check. It only tells you (alert, status, `port-authority update`); it never installs. docs/updates.md
+# New releases. docs/updates.md
+# The daemon tells you about them (alert, status, `port-authority update`). Hosts installed with scripts/install.sh
+# also install signed releases on their own: port-authority-update.timer checks every 6 hours at a random time,
+# verifies the release signature, health-checks the new version and rolls back if it fails.
+# Off switch: auto_install = false, or: sudo port-authority update --auto off
 [updates]
-enabled = false
-repo = ""                      # GitHub "owner/name" that publishes port.authority releases
+enabled = true                 # false: no update checks at all (and no automatic installs)
+repo = "adanglingpointer/port.authority"   # GitHub "owner/name" that publishes port.authority releases
 interval = "24h"
+auto_install = true
+delay = "24h"                  # wait after a release is published; releases marked [security] do not wait
+channel = "stable"             # "security": install only releases marked [security]
+allow_major = false            # a new major version (1.x -> 2.x) waits for: sudo port-authority update --install
 
 # Configuration assessment and compliance evidence reports. docs/compliance.md
 #   port-authority compliance assess
