@@ -51,7 +51,8 @@ def shannon_entropy(data: bytes) -> float:
     for b in data:
         counts[b] += 1
     n = len(data)
-    return -sum((c / n) * math.log2(c / n) for c in counts if c)
+    # 0.0 - x, not -x: a payload of one repeated byte sums to 0.0, and -0.0 shows up as "-0.0" in alerts
+    return 0.0 - sum((c / n) * math.log2(c / n) for c in counts if c)
 
 
 def escape_for_display(text: str, limit: int = 2000) -> str:
