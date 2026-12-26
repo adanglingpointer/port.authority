@@ -80,6 +80,10 @@ All notable changes to this project are documented here. The format follows
   a setuid process cannot be read without `CAP_SYS_PTRACE`. Seen on the live test server for every Plesk panel
   action (`/opt/psa/admin/bin/filemng`, `osdetect`). The agent now checks the program file in the kernel
   (`setuid_exe`), and a task that is already root (real or effective uid) gaining uid 0 is no longer reported.
+- Docker: kernel blocking stayed off with "BPF LSM not loaded" even where the host loads it, because the
+  container could not read `/sys/kernel/security/lsm`. The compose file now mounts `/sys/kernel/security`
+  read-only, and when that file is missing `port-authority ebpf` says to add the mount instead of pointing at
+  the kernel command line. Found while turning on kernel blocking on the live test server (Ubuntu 20.04, 5.15).
 - A visitor banned on web-log evidence (the log names the real address behind Cloudflare) kept reaching the
   site: the kernel ban never sees them, because their packets come from Cloudflare's addresses. Their requests
   through any Cloudflare edge are now dropped too.
