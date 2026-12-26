@@ -382,10 +382,13 @@ static __always_inline int creds(struct cred *new)
 {
 	struct task_struct *task = bpf_get_current_task_btf();
 	__u32 old_uid = BPF_CORE_READ(task, real_cred, uid.val);
+	__u32 old_euid = BPF_CORE_READ(task, real_cred, euid.val);
 	__u32 new_uid = BPF_CORE_READ(new, uid.val);
 	__u32 new_euid = BPF_CORE_READ(new, euid.val);
+	struct file *exe;
 	struct event *e;
-	if (old_uid == 0 || (new_uid != 0 && new_euid != 0))
+	/* already root (real or effective, e.g. a setuid program calling setuid(0)): nothing is gained */
+	if (old_uid == 0 || old_euid == 0 || (new_uid != 0 && new_euid != 0))
 		return 0;
 	e = new_event(EV_CREDS);
 	if (!e)
@@ -393,6 +396,17 @@ static __always_inline int creds(struct cred *new)
 	e->old_uid = old_uid;
 	e->new_uid = new_uid;
 	e->new_euid = new_euid;
+	/* flags 1: the task's program is a setuid-root file. execve() of such a program commits its new
+	 * credentials after the new executable is installed (begin_new_exec), so this is the ordinary setuid
+	 * path; judged here because user space often cannot see the file (a container without the host's
+	 * filesystem, or /proc/<pid>/exe of a non-dumpable setuid process). */
+	exe = BPF_CORE_READ(task, mm, exe_file);
+	if (exe) {
+		__u16 mode = BPF_CORE_READ(exe, f_inode, i_mode);
+		__u32 owner = BPF_CORE_READ(exe, f_inode, i_uid.val);
+		if ((mode & 04000) && owner == 0)
+			e->flags = 1;
+	}
 	emit(e);
 	return 0;
 }

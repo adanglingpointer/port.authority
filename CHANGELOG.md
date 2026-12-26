@@ -75,6 +75,11 @@ All notable changes to this project are documented here. The format follows
   /admin/config.php every hour for two days and scored 85 every time. A browser on a real FreePBX is untouched.
 
 ### Fixed
+- eBPF: running a setuid-root program was reported as "kernel-level privilege escalation" (score 95) when
+  port.authority runs in a container, because the program's file is not visible there and `/proc/<pid>/exe` of
+  a setuid process cannot be read without `CAP_SYS_PTRACE`. Seen on the live test server for every Plesk panel
+  action (`/opt/psa/admin/bin/filemng`, `osdetect`). The agent now checks the program file in the kernel
+  (`setuid_exe`), and a task that is already root (real or effective uid) gaining uid 0 is no longer reported.
 - A visitor banned on web-log evidence (the log names the real address behind Cloudflare) kept reaching the
   site: the kernel ban never sees them, because their packets come from Cloudflare's addresses. Their requests
   through any Cloudflare edge are now dropped too.

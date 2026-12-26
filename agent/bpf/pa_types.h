@@ -61,9 +61,19 @@ struct path {
 	struct dentry *dentry;
 } __attribute__((preserve_access_index));
 
+struct inode {
+	unsigned short i_mode;
+	kuid_t i_uid;
+} __attribute__((preserve_access_index));
+
 struct file {
 	struct path f_path;
 	unsigned int f_mode;
+	struct inode *f_inode;
+} __attribute__((preserve_access_index));
+
+struct mm_struct {
+	struct file *exe_file;
 } __attribute__((preserve_access_index));
 
 struct vm_area_struct {
@@ -78,6 +88,7 @@ struct task_struct {
 	const struct cred *real_cred;
 	const struct cred *cred;
 	struct task_struct *real_parent;
+	struct mm_struct *mm;
 	char comm[16];
 } __attribute__((preserve_access_index));
 
