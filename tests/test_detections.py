@@ -535,6 +535,7 @@ def test_authlog_on_by_default_is_idle_without_an_auth_log(env, monkeypatch):
     from port_authority.sensors import authlog
     _cfg, _lists, pipeline, _store, _alerts = env
     monkeypatch.setitem(authlog.DEFAULT_FILES, "sshd", ["/nonexistent/auth.log"])
+    monkeypatch.setattr(authlog, "FALLBACK_FILES", ["/nonexistent/messages"])  # Alpine has /var/log/messages
     assert AuthlogConfig().enabled
     sensor = AuthlogSensor(AuthlogConfig(source="file"), pipeline)
     sensor.start()
