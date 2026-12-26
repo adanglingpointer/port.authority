@@ -264,6 +264,9 @@
     ul.replaceChildren();
     for (const s of setupFound.stack) ul.append(el("li", {}, s.name + " (" + s.kind + ")" + (s.note ? ": " + s.note : "")));
     if (!setupFound.stack.length) ul.append(el("li", { class: "muted" }, "No web server, control panel, database or mail server found."));
+    const tools = setupFound.security_tools || [];
+    if (tools.length) ul.append(el("li", {}, "Other security tools: " + tools.map((t) => t.tool + (t.running ? "" : " (not running)")).join(", ") +
+      ". They can run side by side; `sudo port-authority doctor` says how they fit together."));
     const logs = $("#setup-logs");
     logs.replaceChildren();
     for (const w of setupFound.web_logs) {
@@ -275,7 +278,45 @@
     $("#setup-via-local").disabled = !local;
     $("#setup-mta").textContent = local ? "(" + local.banner.slice(0, 60) + ")" : "(none found)";
     if (local) $("#setup-via-local").checked = true;
+    $("#setup-ai").checked = !!(setupFound.ai && setupFound.ai.enabled);
+    fillSetup(setupFound.previous || {});
     syncSetup();
+  }
+
+  // A second run starts from the earlier answers. Stored secrets are never sent to the page: an empty secret
+  // field on a channel that is already set up keeps the stored one ("keep").
+  let setupKeep = {};
+  function fillSetup(prev) {
+    const f = $("#setup-form");
+    setupKeep = {};
+    if (prev.protection) { const r = f.querySelector('input[name="protection"][value="' + prev.protection + '"]'); if (r) r.checked = true; }
+    if (prev.email) {
+      f.email.value = prev.email;
+      if (prev.email_via) { const r = f.querySelector('input[name="email_via"][value="' + prev.email_via + '"]'); if (r && !r.disabled) r.checked = true; }
+      if (prev.smtp) {
+        f.smtp_host.value = prev.smtp.host || ""; f.smtp_port.value = prev.smtp.port || 587; f.smtp_user.value = prev.smtp.user || "";
+        if (prev.smtp.keep) { setupKeep.smtp = true; f.smtp_password.placeholder = "stored; leave empty to keep it"; }
+      }
+      if (prev.mail_from) f.mail_from.value = prev.mail_from;
+    }
+    for (const ch of prev.channels || []) {
+      const box = $('[data-channel="' + ch.type + '"]');
+      if (!box) continue;
+      box.checked = true;
+      if (ch.keep) setupKeep[ch.type] = true;
+      if (ch.type === "ntfy") { f.ntfy_topic.value = ch.topic || ""; f.ntfy_url.value = ch.url || "https://ntfy.sh"; }
+      if (ch.type === "telegram") f.telegram_chat.value = ch.chat_id || "";
+      const secret = { slack: "slack_url", discord: "discord_url", webhook: "webhook_url", telegram: "telegram_token", ntfy: "ntfy_token" }[ch.type];
+      if (ch.keep && secret) f[secret].placeholder = "stored; leave empty to keep it";
+    }
+    if (typeof prev.cve === "boolean") f.cve.checked = prev.cve;
+    if (prev.ai) {
+      $("#setup-ai").checked = true;
+      f.ai_provider.value = prev.ai.provider || "anthropic";
+      f.ai_model.value = prev.ai.model || "";
+      f.ai_base_url.value = prev.ai.base_url || "";
+      f.ai_patches.checked = !!prev.ai.patches;
+    }
   }
 
   function syncSetup() {
@@ -284,6 +325,14 @@
     document.querySelectorAll("[data-channel]").forEach((c) => {
       $('[data-for="' + c.dataset.channel + '"]').hidden = !c.checked;
     });
+    $("#setup-ai-box").hidden = !$("#setup-ai").checked;
+    const prov = f.ai_provider.value;
+    const ai = (setupFound && setupFound.ai) || { defaults: {}, keys: [] };
+    f.ai_model.placeholder = ai.defaults[prov] ? ai.defaults[prov] + " (default)" : "a model name from your provider";
+    $("#setup-ai-url").hidden = !(prov === "ollama" || prov === "openai_compatible");
+    f.ai_base_url.placeholder = prov === "ollama" ? "empty = this machine" : "https://openrouter.ai/api/v1";
+    $("#setup-ai-key").hidden = prov === "ollama";
+    f.ai_key.placeholder = ai.keys.includes(prov) ? "stored; leave empty to keep it" : "";
     if (!f.ntfy_topic.value && setupFound) {
       const rnd = Array.from(crypto.getRandomValues(new Uint8Array(4)), (b) => b.toString(16).padStart(2, "0")).join("");
       f.ntfy_topic.value = "pa-" + setupFound.hostname.slice(0, 20).replace(/[^A-Za-z0-9_-]/g, "") + "-" + rnd;
@@ -293,39 +342,57 @@
   function setupAnswers() {
     const f = $("#setup-form");
     const a = { channels: [], web_logs: [], protection: f.protection.value };
+    const keep = (k) => !!setupKeep[k];
     document.querySelectorAll("[data-log]").forEach((c) => { if (c.checked) a.web_logs.push(c.dataset.log); });
     if (f.email.value.trim()) {
       a.email = f.email.value.trim();
       a.email_via = f.email_via.value;
       if (a.email_via === "smtp") {
         a.smtp = { host: f.smtp_host.value, port: f.smtp_port.value, user: f.smtp_user.value, password: f.smtp_password.value,
-                   starttls: f.smtp_port.value !== "25" };
+                   starttls: f.smtp_port.value !== "25", keep: keep("smtp") };
         a.mail_from = f.mail_from.value;
       }
     }
     const on = (k) => $('[data-channel="' + k + '"]').checked;
-    for (const k of ["slack", "discord", "webhook"]) if (on(k)) a.channels.push({ type: k, url: f[k + "_url"].value });
-    if (on("ntfy")) a.channels.push({ type: "ntfy", topic: f.ntfy_topic.value, url: f.ntfy_url.value, token: f.ntfy_token.value });
-    if (on("telegram")) a.channels.push({ type: "telegram", token: f.telegram_token.value, chat_id: f.telegram_chat.value });
+    for (const k of ["slack", "discord", "webhook"]) if (on(k)) a.channels.push({ type: k, url: f[k + "_url"].value, keep: keep(k) });
+    if (on("ntfy")) a.channels.push({ type: "ntfy", topic: f.ntfy_topic.value, url: f.ntfy_url.value, token: f.ntfy_token.value, keep: keep("ntfy") });
+    if (on("telegram")) a.channels.push({ type: "telegram", token: f.telegram_token.value, chat_id: f.telegram_chat.value, keep: keep("telegram") });
+    a.cve = f.cve.checked;
+    if ($("#setup-ai").checked) {
+      a.ai = { provider: f.ai_provider.value, model: f.ai_model.value.trim(), base_url: f.ai_base_url.value.trim(),
+               key: f.ai_key.value.trim(), patches: f.ai_patches.checked };
+    }
     return a;
   }
 
   async function saveSetup(ev) {
     ev.preventDefault();
     const out = $("#setup-result");
-    out.textContent = "Saving…";
+    out.hidden = false;
+    out.className = "setup-result";
+    out.replaceChildren(el("span", { class: "muted" }, "Saving…"));
     const res = await fetch("/api/setup.apply", {
       method: "POST", credentials: "same-origin",
       headers: { "Content-Type": "application/json", "X-CSRF-Token": session.csrf },
       body: JSON.stringify({ answers: setupAnswers() }),
     });
     const data = await res.json();
-    if (!data.ok) { out.textContent = "Not saved: " + data.error; return; }
-    const tests = Object.entries(data.result.test || {}).map(([k, v]) => k + ": " + v);
-    out.textContent = "Saved. " + (tests.length ? "Test alert " + tests.join(", ") + "." : "") +
-      (data.result.notes.length ? " " + data.result.notes.join(" ") : "") +
-      (data.result.inventory ? " Baseline of this machine: " + data.result.inventory +
-        ". What appears after this is flagged once a day." : "");
+    if (!data.ok) {
+      out.className = "setup-result bad";
+      out.replaceChildren(el("strong", {}, "Not saved. "), data.error);
+      return;
+    }
+    const r = data.result;
+    const items = [];
+    for (const [name, v] of Object.entries(r.test || {})) {
+      const ok = v === "ok";
+      items.push(el("li", { class: ok ? "ok" : "bad" }, "Test alert to " + name + ": " + (ok ? "sent" : "failed (" + String(v).replace(/^error: /, "") + ")")));
+    }
+    if (r.ai) items.push(el("li", {}, "AI helper: " + r.ai));
+    for (const n of r.notes || []) items.push(el("li", {}, n.charAt(0).toUpperCase() + n.slice(1)));
+    if (r.inventory) items.push(el("li", {}, "Snapshot of this machine saved: " + r.inventory +
+      ". Anything new after this is reported once a day."));
+    out.replaceChildren(el("strong", {}, "Saved."), el("ul", {}, ...items));
     $("#setup-form").querySelectorAll('input[type="password"]').forEach((i) => (i.value = ""));
     refresh();
   }

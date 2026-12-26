@@ -75,7 +75,34 @@
         <label><input type="checkbox" data-channel="webhook"> Other webhook</label>
         <div class="setup-grid" data-for="webhook" hidden><label>URL <input name="webhook_url" type="password" placeholder="https://..."></label></div>
       </fieldset>
-      <p><button type="submit">Save and send a test alert</button> <span id="setup-result" class="muted"></span></p>
+      <fieldset><legend>Known vulnerabilities</legend>
+        <label><input type="checkbox" name="cve" checked> Check the installed software for known vulnerabilities (CVEs) once a day
+          <span class="muted">(only package names and versions are sent, to osv.dev; no AI needed)</span></label>
+      </fieldset>
+      <fieldset><legend>AI helper (optional)</legend>
+        <p class="muted setup-note">With your own API key, an AI model gives a second opinion on borderline events and drafts
+          temporary patches for new vulnerabilities, which wait for your approval. Only redacted excerpts of suspicious
+          requests are sent, and a daily budget caps the cost. Without it, the built-in model and the rules still protect
+          this server.</p>
+        <label><input type="checkbox" id="setup-ai"> Use an AI helper</label>
+        <div id="setup-ai-box" hidden>
+          <div class="setup-grid">
+            <label>Provider <select name="ai_provider">
+              <option value="anthropic">Anthropic Claude</option>
+              <option value="openai">OpenAI</option>
+              <option value="gemini">Google Gemini</option>
+              <option value="ollama">Ollama (your own machine, no key)</option>
+              <option value="openai_compatible">Other OpenAI-compatible service</option>
+            </select></label>
+            <label>Model <input name="ai_model"></label>
+            <label id="setup-ai-url">Server URL <input name="ai_base_url"></label>
+            <label id="setup-ai-key">API key <input name="ai_key" type="password"></label>
+          </div>
+          <label><input type="checkbox" name="ai_patches" checked> Let it draft virtual patches and hot patches for new vulnerabilities (each one waits for your approval)</label>
+        </div>
+      </fieldset>
+      <p><button type="submit">Save and send a test alert</button></p>
+      <div id="setup-result" class="setup-result" hidden></div>
     </form>
   </section>
 

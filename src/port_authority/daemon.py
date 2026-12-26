@@ -53,7 +53,7 @@ from .secrets import (
 )
 from .sensors.authlog import AuthlogSensor
 from .sensors.honeypot import HoneypotSensor
-from .sensors.nfqueue import NfqueueSensor
+from .sensors.nfqueue import NfqueueSensor, inspection_help
 from .sensors.outbound import OutboundMonitor
 from .sensors.weblog import WeblogSensor
 from .store import EventStore
@@ -414,7 +414,8 @@ class Daemon(AdvancedMixin, ProtectMixin):
                                          max_len=cfg.firewall.queue_max_len)
             self.nfqueue.start()
             if not self.nfqueue.available:
-                self.warnings.append(f"packet inspection disabled: {self.nfqueue.error}")
+                cause = "module" if "not installed" in (self.nfqueue.error or "") else "bind"
+                self.warnings.append(inspection_help(cause))
         self.inspect_enabled = bool(self.nfqueue and self.nfqueue.available)
         if cfg.outbound.enabled:
             self.outbound = OutboundMonitor(cfg.outbound, self.pipeline, self.intel if cfg.intel.enabled else None)
@@ -440,12 +441,14 @@ class Daemon(AdvancedMixin, ProtectMixin):
                 if not (self.inspect_enabled or self.outbound_inspect):
                     raise
                 # e.g. kernel without nft_queue: keep enforcing the lists, just without inspection
-                self.warnings.append(f"packet inspection disabled: kernel rejected the NFQUEUE rule ({exc})")
+                log.warning("packet inspection disabled: kernel rejected the NFQUEUE rule (%s)", exc)
+                self.warnings.append(inspection_help("kernel"))
                 for sensor in (self.nfqueue, self.nfqueue_out, self.nfqueue_dns):
                     if sensor is not None:
                         sensor.stop()
                         sensor.available = False
-                        sensor.error = "kernel rejected the NFQUEUE rule (is nft_queue / nfnetlink_queue available?)"
+                        sensor.error = ("the kernel has no packet queue support; optional, to turn it on: "
+                                        "sudo modprobe nfnetlink_queue nft_queue, then restart port-authority")
                 self.inspect_enabled = self.outbound_inspect = False
                 self.firewall.outbound_inspect = False
                 self.firewall.dns_queue = None
@@ -1369,13 +1372,31 @@ class Daemon(AdvancedMixin, ProtectMixin):
 
     def cmd_setup_detect(self, args: dict, ident: Identity) -> dict:
         from . import firstrun
-        return firstrun.detect(configured_logs=[w.path for w in self.cfg.sensors.weblog])
+        from .config import DEFAULT_MODELS
+        cfg_path = self._setup_config_path()
+        found = firstrun.detect(configured_logs=firstrun.offered_logs([w.path for w in self.cfg.sensors.weblog], cfg_path))
+        found["previous"] = firstrun.previous_answers(cfg_path)
+        found["ai"] = {"enabled": self.cfg.llm.enabled, "provider": self.cfg.llm.provider, "defaults": DEFAULT_MODELS,
+                       "keys": [p for p in PROVIDERS if get_api_key(p, self.secrets_path)]}
+        return found
 
     def cmd_setup_apply(self, args: dict, ident: Identity) -> dict:
         from . import firstrun
         answers = args.get("answers")
         if not isinstance(answers, dict):
             raise ValueError("answers must be an object")
+        answers.setdefault("dashboard", True)  # saved from the dashboard: keep it on
+
+        def stored(kind: str) -> bool:
+            return bool(get_secret("alert_secrets", firstrun.CHANNEL_SECRET[kind], self.secrets_path))
+        for ch in answers.get("channels") or []:  # "keep" means the stored secret, so there must be one
+            if isinstance(ch, dict) and ch.get("keep") and ch.get("type") in firstrun.CHANNEL_SECRET:
+                ch["keep"] = stored(ch["type"])
+        if isinstance(answers.get("smtp"), dict) and answers["smtp"].get("keep"):
+            answers["smtp"]["keep"] = stored("email")
+        ai = answers.get("ai")
+        if isinstance(ai, dict) and not ai.get("key") and get_api_key(str(ai.get("provider") or ""), self.secrets_path):
+            ai["keep_key"] = True  # an empty key field keeps the stored one
         try:
             plan = firstrun.build_plan(answers)
             path = firstrun.apply(plan, self._setup_config_path(), self.secrets_path)
@@ -1388,7 +1409,14 @@ class Daemon(AdvancedMixin, ProtectMixin):
         test = self.alerts.test() if self.cfg.alerts.enabled and self.cfg.alerts.channels else {}
         from .inventory import summary
         inv = summary(self.inventory.baseline() or self.inventory.take_baseline())
-        return {"path": str(path), "notes": result.get("notes", []), "test": test, "inventory": inv}
+        notes = list(result.get("notes", []))
+        llm = plan["settings"].get("llm")
+        if "hotpatch" in plan["settings"]:
+            from .hotpatch import missing_capabilities
+            if missing_capabilities():
+                notes.append(firstrun.HOTPATCH_HOWTO)
+        return {"path": str(path), "notes": notes, "test": test, "inventory": inv,
+                "ai": f"{self.cfg.llm.provider} ({self.cfg.llm.model})" if llm else ""}
 
     def cmd_inventory_accept(self, args: dict, ident: Identity) -> dict:
         from .inventory import summary

@@ -16,6 +16,30 @@ from .packet import Packet, parse_packet
 
 log = logging.getLogger(__name__)
 
+_OPTIONAL = ("Packet inspection is optional: blocking, ban lists, web and SSH logs, and the file and program "
+             "checks all work without it. It adds a look at the first bytes of each new connection, which "
+             "catches attacks on ports that have no log.")
+_RESTART = "then sudo systemctl restart port-authority"
+
+
+def inspection_help(cause: str) -> str:
+    """One readable dashboard/status warning for packet inspection being off, with how to turn it on.
+
+    ``cause``: ``module`` (the NetfilterQueue Python package is missing), ``bind`` (the kernel queue could
+    not be opened) or ``kernel`` (the kernel rejected the queue rule: no nft_queue / nfnetlink_queue)."""
+    if cause == "module":
+        why = "the NetfilterQueue Python package is not installed."
+        how = ("To turn it on: sudo apt install libnetfilter-queue-dev (dnf: libnetfilter_queue-devel), "
+               "sudo /opt/port-authority/venv/bin/pip install 'port-authority[nfqueue]', " + _RESTART + ".")
+    elif cause == "bind":
+        why = "the kernel's packet queue could not be opened (the nfnetlink_queue module is not loaded)."
+        how = "To turn it on: sudo modprobe nfnetlink_queue, " + _RESTART + "."
+    else:
+        why = "this kernel has no packet queue support loaded (the nft_queue and nfnetlink_queue modules)."
+        how = ("To turn it on: sudo modprobe nfnetlink_queue nft_queue, " + _RESTART + ". In a container, or "
+               "on an OpenVZ or LXC server, the host has to provide these modules; ask your provider.")
+    return f"Packet inspection is off: {why} {_OPTIONAL} {how}"
+
 
 class NfqueueSensor:
     def __init__(self, queue_num: int, pipeline: Pipeline, *, fail_open: bool = True, max_len: int = 8192,

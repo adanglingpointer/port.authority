@@ -13,7 +13,7 @@ import sys
 from typing import Any, Callable, Dict, List, Optional
 
 from . import firstrun
-from .config import DEFAULT_CONFIG_PATH, ConfigError, load_config
+from .config import DEFAULT_CONFIG_PATH, DEFAULT_MODELS, ConfigError, load_config
 
 CHANNEL_MENU = [("slack", "Slack (incoming webhook URL)"), ("discord", "Discord (webhook URL)"),
                 ("ntfy", "ntfy (push notifications to your phone)"), ("telegram", "Telegram (bot token + chat id)"),
@@ -49,6 +49,11 @@ def summary(found: Dict[str, Any]) -> List[str]:
     else:
         lines.append("No web server, control panel, database or mail server found. The packet sensor, SSH log "
                      "and the file checks work without one.")
+    tools = found.get("security_tools") or []
+    if tools:
+        lines.append("Other security tools here: " + ", ".join(
+            t["tool"] + ("" if t["running"] else " (not running)") for t in tools)
+            + ". They can run side by side; `port-authority doctor` says how they fit together.")
     if found["packs"]:
         lines.append(f"Scenario packs that will be used: {', '.join(found['packs'])}")
     return lines
@@ -73,7 +78,57 @@ def ask_protection(p: Prompter) -> str:
     return "monitor-then-on"
 
 
-def interview(found: Dict[str, Any], p: Prompter) -> Dict[str, Any]:
+AI_MENU = [
+    ("anthropic", "Anthropic Claude (API key from console.anthropic.com)"),
+    ("openai", "OpenAI (API key from platform.openai.com)"),
+    ("gemini", "Google Gemini (API key from aistudio.google.com)"),
+    ("ollama", "Ollama: a model on your own machine, no key and nothing leaves your network"),
+    ("openai_compatible", "another OpenAI-compatible service (OpenRouter, vLLM, LM Studio...)"),
+]
+
+
+def ask_ai(p: Prompter, has_key: Callable[[str], bool] = lambda provider: False) -> Optional[Dict[str, Any]]:
+    """The optional AI helper: provider, model, key, and whether it may draft patches. None if skipped."""
+    p.out("")
+    p.out("AI helper (optional). With your own API key, an AI model gives a second opinion on borderline")
+    p.out("events, and drafts temporary patches for new vulnerabilities, which wait for your approval.")
+    p.out("Only redacted excerpts of suspicious requests are sent, and a daily budget caps the cost.")
+    p.out("Without it, the built-in model and the rules still protect this machine.")
+    if not p.yes("Set up the AI helper now?", False):
+        return None
+    for i, (_, label) in enumerate(AI_MENU, 1):
+        p.out(f"  {i}. {label}")
+    pick = p.text("Choose", "1")
+    provider = AI_MENU[int(pick) - 1][0] if pick.isdigit() and 1 <= int(pick) <= len(AI_MENU) else "anthropic"
+    ai: Dict[str, Any] = {"provider": provider}
+    default_model = DEFAULT_MODELS.get(provider, "")
+    if default_model:
+        ai["model"] = p.text("Model", default_model)
+    else:
+        while not ai.get("model"):
+            ai["model"] = p.text("Model name (from your provider's current model list)")
+    if provider == "ollama":
+        ai["base_url"] = p.text("Ollama server (Enter for this machine)", "")
+    elif provider == "openai_compatible":
+        while not ai.get("base_url"):
+            ai["base_url"] = p.text("Base URL (for example https://openrouter.ai/api/v1)")
+    if provider != "ollama":
+        if has_key(provider) and not p.yes(f"An API key for {provider} is already stored. Replace it?", False):
+            ai["keep_key"] = True
+        else:
+            optional = " (Enter for none)" if provider == "openai_compatible" else ""
+            while True:
+                ai["key"] = p.hidden(f"{provider} API key{optional}")
+                if ai["key"] or optional:
+                    break
+                p.out("  The key is needed. Press Ctrl-C to stop, or paste it.")
+    ai["patches"] = p.yes("Let it draft virtual patches and hot patches for new vulnerabilities "
+                          "(each one waits for your approval)?")
+    return ai
+
+
+def interview(found: Dict[str, Any], p: Prompter,
+              has_key: Callable[[str], bool] = lambda provider: False) -> Dict[str, Any]:
     answers: Dict[str, Any] = {"channels": []}
     for line in summary(found):
         p.out(line)
@@ -137,6 +192,16 @@ def interview(found: Dict[str, Any], p: Prompter) -> Dict[str, Any]:
             answers["channels"].append({"type": "telegram", "token": token, "chat_id": chat})
 
     p.out("")
+    p.out("Known vulnerabilities (CVEs). Once a day, the installed packages are checked against public CVE")
+    p.out("lists (only package names and versions are sent, to osv.dev). Ones exposed on an open port are")
+    p.out("reported first. No AI is needed for this.")
+    answers["cve"] = p.yes("Check for known vulnerabilities daily?")
+
+    ai = ask_ai(p, has_key)
+    if ai:
+        answers["ai"] = ai
+
+    p.out("")
     if found.get("desktop"):
         answers["dashboard"] = p.yes("This computer has a desktop. Turn on the web dashboard "
                                      "(http://127.0.0.1:9878, only reachable from this computer)?")
@@ -176,7 +241,7 @@ def cmd_setup(args) -> int:
     config_path = args.config or str(DEFAULT_CONFIG_PATH)
     try:
         cfg = load_config(args.config)
-        configured = [w.path for w in cfg.sensors.weblog]
+        configured = firstrun.offered_logs([w.path for w in cfg.sensors.weblog], config_path)
     except ConfigError as exc:
         print(f"error: fix the configuration first: {exc}", file=sys.stderr)
         return 1
@@ -193,6 +258,14 @@ def cmd_setup(args) -> int:
     if os.geteuid() != 0:
         print("error: run as root: sudo port-authority setup", file=sys.stderr)
         return 1
+    from .secrets import get_api_key
+
+    def has_key(provider: str) -> bool:
+        try:
+            return bool(get_api_key(provider, args.secrets))
+        except OSError:
+            return False
+
     if args.answers:
         with (sys.stdin if args.answers == "-" else open(args.answers)) as fh:
             answers = json.load(fh)
@@ -200,9 +273,12 @@ def cmd_setup(args) -> int:
         if not sys.stdin.isatty():
             print("error: no terminal to ask in; use --answers FILE (see docs/setup.md)", file=sys.stderr)
             return 1
-        print("port.authority setup. Press Enter to accept the [default]; Ctrl-C stops without changing anything.\n")
+        print("port.authority setup. Press Enter to accept the [default]; Ctrl-C stops without changing anything.")
+        if firstrun.is_done(config_path):
+            print("Setup was done before: your answers now replace the earlier ones (stored keys can be kept).")
+        print()
         try:
-            answers = interview(firstrun.detect(configured_logs=configured), Prompter())
+            answers = interview(firstrun.detect(configured_logs=configured), Prompter(), has_key)
         except (KeyboardInterrupt, EOFError):
             print("\nstopped; nothing changed")
             return 1
@@ -216,16 +292,24 @@ def cmd_setup(args) -> int:
                 return 1
             if not Prompter().yes("Start again?"):
                 return 1
-            answers = interview(firstrun.detect(configured_logs=configured), Prompter())
+            answers = interview(firstrun.detect(configured_logs=configured), Prompter(), has_key)
     try:
         path = firstrun.apply(plan, config_path, args.secrets)
     except (firstrun.SetupError, OSError) as exc:
         print(f"error: {exc}", file=sys.stderr)
         return 1
-    print(f"\nsaved {path}" + (f" and {len(plan['secrets'])} secret(s) in {args.secrets}" if plan["secrets"] else ""))
+    stored = len(plan["secrets"]) + len(plan.get("api_keys", []))
+    print(f"\nsaved {path}" + (f" and {stored} secret(s) in {args.secrets}" if stored else ""))
     if "alerts" in plan["settings"] and not args.no_test:
         for name, result in firstrun.send_test(config_path, args.secrets).items():
-            print(f"  test alert to {name}: {result}")
+            shown = "sent" if result == "ok" else "failed (" + str(result).removeprefix("error: ") + ")"
+            print(f"  test alert to {name}: {shown}")
+    if "llm" in plan["settings"]:
+        llm = plan["settings"]["llm"]
+        print(f"  AI helper: {llm['provider']}" + (f" ({llm['model']})" if llm.get("model") else "")
+              + "; check it with `sudo port-authority llm test`")
+    if "hotpatch" in plan["settings"]:
+        print("  " + firstrun.enable_hotpatch_service())
     if not plan["settings"]:
         print("nothing to configure was chosen; the defaults stay as they are")
     print(_baseline(cfg.general.state_dir))

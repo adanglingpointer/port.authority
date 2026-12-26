@@ -8,7 +8,7 @@
 #
 # Installs into /opt/port-authority (a Python virtualenv), config in /etc/port-authority,
 # state in /var/lib/port-authority. Never overwrites an existing config or secrets file.
-# Starts in MONITOR mode: nothing is blocked until you run `port-authority mode enforce`.
+# Setup asks for the protection setting (default: Monitor then On, which blocks nothing for the first 24 hours).
 set -euo pipefail
 
 PREFIX="/opt/port-authority"
@@ -31,6 +31,8 @@ WITH_HOST_DEFENSE=0
 WITH_INTEGRITY=0
 WITH_HOTPATCH=0
 WITH_HUB=0
+INSPECT_NOTE=0
+PKG_LOG="/var/log/port-authority-install.log"
 NO_AUTO_UPDATE=0
 
 log()  { printf '\033[1;34m==>\033[0m %s\n' "$*"; }
@@ -43,7 +45,7 @@ Usage: sudo scripts/install.sh [options]
 
   --admin USER       add USER to port-authority-admin and port-authority (repeatable)
   --viewer USER      add USER to port-authority (read-only) (repeatable)
-  --start            enable and start the service after installing (monitor mode)
+  --start            enable and start the service after installing
   --no-setup         skip the first-run questions (alerts, web logs); run 'port-authority setup' later
   --no-auto-update   do not install new signed releases on their own (still tells you about them);
                      change later with: sudo port-authority update --auto on|off
@@ -209,8 +211,14 @@ add_user_to_group() {
 }
 
 # --------------------------------------------------------------------- 1. packages
-log "installing OS packages"
-install_packages
+log "installing OS packages (details in $PKG_LOG)"
+export DEBIAN_FRONTEND=noninteractive
+# The package manager's own progress goes to a log file; it is shown only if something fails.
+if ! install_packages >"$PKG_LOG" 2>&1; then
+  tail -n 30 "$PKG_LOG" >&2
+  die "installing OS packages failed (full output: $PKG_LOG)"
+fi
+grep -a 'warning:' "$PKG_LOG" | sed 's/\x1b\[[0-9;]*m//g; s/^.*warning: //' | while IFS= read -r line; do warn "$line"; done || true
 [[ $DEPS_ONLY -eq 1 ]] && { log "dependencies installed (--deps-only)"; exit 0; }
 
 PY="$(find_python)" || die "no Python >= 3.9 found after installing packages"
@@ -303,7 +311,13 @@ if [[ $NO_KERNEL -eq 0 ]]; then
   # [shields]: the daemon may write this one file (it must exist before the sandboxed service starts)
   [[ -e /etc/modprobe.d/port-authority-shields.conf ]] || \
     install -D -m 0644 "$SRC/packaging/modprobe.d/port-authority-shields.conf" /etc/modprobe.d/port-authority-shields.conf
-  modprobe nfnetlink_queue 2>/dev/null || warn "could not load nfnetlink_queue (packet inspection may be unavailable)"
+  if ! modprobe nfnetlink_queue 2>/dev/null || ! modprobe nft_queue 2>/dev/null; then
+    INSPECT_NOTE=1
+    warn "packet inspection will be off: this kernel could not load nfnetlink_queue / nft_queue."
+    printf '         It is optional. Blocking, ban lists, web and SSH logs and the program checks all work\n' >&2
+    printf '         without it. To turn it on later: sudo modprobe nfnetlink_queue nft_queue, then restart\n' >&2
+    printf '         port-authority. (In a container or on an LXC/OpenVZ VPS, the host must provide them.)\n' >&2
+  fi
   modprobe nf_conntrack 2>/dev/null || true
   sysctl -q -p /etc/sysctl.d/90-port-authority.conf 2>/dev/null || warn "could not set nf_conntrack_acct now; the daemon will retry"
 fi
@@ -348,7 +362,7 @@ if [[ $NO_SERVICE -eq 0 ]]; then
     log "installed systemd unit port-authority.service and port-authority-update.timer"
     if [[ $START -eq 1 ]]; then
       systemctl enable --now port-authority
-      log "service started (monitor mode)"
+      log "service started"
     fi
   elif command -v openrc-run >/dev/null 2>&1 || [[ -d /etc/init.d && "$FAMILY" == "alpine" ]]; then
     install -D -m 0755 "$SRC/packaging/openrc/port-authority" /etc/init.d/port-authority
@@ -397,24 +411,64 @@ fi
 if [[ $SETUP_DONE -eq 1 ]]; then
   STEP2="Alerts and web logs: done (change them with: sudo port-authority setup)"
 else
-  STEP2="Alerts and web logs:   sudo port-authority setup"
+  STEP2="Alerts and web logs:    sudo port-authority setup"
 fi
 
 # --------------------------------------------------------------------- done
+# Say what the chosen protection setting will actually do, read from the configuration setup just wrote.
+read -r PROTECTION LLM_ON MODE < <("$PREFIX/venv/bin/python" - "$ETC/config.toml" 2>/dev/null <<'PY' || echo "monitor-then-on 0 monitor"
+import sys
+from port_authority.config import load_config
+c = load_config(sys.argv[1])
+print(c.general.protection, int(c.llm.enabled), c.general.mode)
+PY
+)
+case "$PROTECTION" in
+  on)      MODE_LINE="Protection: On (it blocks suspicious traffic and programs as soon as it starts)"
+           LAST="Watch without blocking: sudo port-authority protection monitor" ;;
+  monitor) MODE_LINE="Protection: Monitor (nothing is blocked; it watches and reports)"
+           LAST="Ready to block:         sudo port-authority protection on" ;;
+  off)     MODE_LINE="Protection: Off (no firewall rules, no alerts)"
+           LAST="Turn it on:             sudo port-authority protection on" ;;
+  custom)  MODE_LINE="Protection: custom ([general] mode = $MODE)"
+           LAST="Standard setting:       sudo port-authority protection on   (or: monitor, auto, off)" ;;
+  *)       MODE_LINE="Protection: Monitor then On (it watches for 24 hours after it starts, then blocks by itself and tells you)"
+           LAST="Keep watching only:     sudo port-authority protection monitor" ;;
+esac
+if [[ "$LLM_ON" == "1" ]]; then
+  STEP3="AI helper: done (change it with: sudo port-authority setup)"
+else
+  STEP3="(Optional) AI helper:   sudo port-authority setup"
+fi
+if [[ $START -eq 1 ]]; then
+  STEP5="Start: done (the service is running)"
+else
+  STEP5="Start:                  sudo systemctl enable --now port-authority   (Alpine: rc-service port-authority start)"
+fi
+if [[ $NO_AUTO_UPDATE -eq 1 ]]; then
+  UPDATE_LINE="Updates: it tells you about new releases (to install them by itself: sudo port-authority update --auto on)"
+else
+  UPDATE_LINE="Updates: it installs new signed releases by itself (to turn that off: sudo port-authority update --auto off)"
+fi
+INSPECT_LINE=""
+if [[ $INSPECT_NOTE -eq 1 ]]; then
+  INSPECT_LINE=$'\n'"Packet inspection: off for now (optional; the note above says how to turn it on)"
+fi
+
 cat <<EOF
 
-$(printf '\033[1;32m')port.authority installed.$(printf '\033[0m')  Mode: MONITOR (nothing is blocked yet)
+$(printf '\033[1;32m')port.authority installed.$(printf '\033[0m')
+$MODE_LINE
+$UPDATE_LINE$INSPECT_LINE
 
 Next steps:
   1. Add your own admin/VPN addresses to [lists] allow in $ETC/config.toml
   2. $STEP2
-  3. (Optional) LLM review:   sudo port-authority llm set-key anthropic
-                              then set [llm] enabled = true
-  4. Check everything:        sudo port-authority doctor
-  5. Start:                   sudo systemctl enable --now port-authority   (Alpine: rc-service port-authority start)
-  6. Watch for a few days:    port-authority events      (or: port-authority dashboard login)
-     Dry-run old logs:        port-authority replay /var/log/nginx/access.log
-  7. Then enforce:            sudo port-authority mode enforce
+  3. $STEP3
+  4. Check everything:       sudo port-authority doctor
+  5. $STEP5
+  6. See what it finds:      port-authority events      (or: port-authority dashboard login)
+  7. $LAST
 
-Emergency off switch:         sudo port-authority panic
+Emergency off switch:        sudo port-authority panic
 EOF
