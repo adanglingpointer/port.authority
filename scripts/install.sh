@@ -214,9 +214,14 @@ add_user_to_group() {
 log "installing OS packages (details in $PKG_LOG)"
 export DEBIAN_FRONTEND=noninteractive
 # The package manager's own progress goes to a log file; it is shown only if something fails.
-if ! install_packages >"$PKG_LOG" 2>&1; then
+# In a subshell with errexit on, so a failing step stops it as before (an `if` would switch errexit off inside).
+set +e
+( set -e; install_packages ) >"$PKG_LOG" 2>&1
+PKG_RC=$?
+set -e
+if [[ $PKG_RC -ne 0 ]]; then
   tail -n 30 "$PKG_LOG" >&2
-  die "installing OS packages failed (full output: $PKG_LOG)"
+  die "installing OS packages failed with exit code $PKG_RC (full output: $PKG_LOG)"
 fi
 grep -a 'warning:' "$PKG_LOG" | sed 's/\x1b\[[0-9;]*m//g; s/^.*warning: //' | while IFS= read -r line; do warn "$line"; done || true
 [[ $DEPS_ONLY -eq 1 ]] && { log "dependencies installed (--deps-only)"; exit 0; }
