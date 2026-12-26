@@ -251,6 +251,13 @@ install -d -m 0750 -o root -g port-authority "$ETC" "$ETC/rules.d"
 install -d -m 0750 -o root -g root "$STATE"
 if [[ -f "$ETC/config.toml" ]]; then
   log "keeping existing $ETC/config.toml (new example: $ETC/config.toml.example)"
+  # Configs from 0.1.1 and earlier carry the old template's [updates] enabled = false / repo = "" (checks were
+  # opt-in then). Bring an unedited block up to the new defaults; a repo you set yourself is left alone.
+  if awk '/^\[updates\]/{u=1;next} /^\[/{u=0} u && /^repo *= *""/{f=1} END{exit !f}' "$ETC/config.toml"; then
+    sed -i -e '/^\[updates\]/,/^\[/{s/^enabled *= *false/enabled = true/;s|^repo *= *""|repo = "adanglingpointer/port.authority"|}' \
+      "$ETC/config.toml"
+    log "turned on update checks and automatic installs in $ETC/config.toml (off: port-authority update --auto off)"
+  fi
   install -m 0640 -o root -g port-authority "$SRC/config/port-authority.toml" "$ETC/config.toml.example"
 else
   install -m 0640 -o root -g port-authority "$SRC/config/port-authority.toml" "$ETC/config.toml"
