@@ -25,5 +25,8 @@ services:
       - /var/log/auth.log:/var/log/auth.log:ro   # optional: SSH sensor (set source = "file")
       - /lib/modules:/lib/modules:ro
       - /sys/kernel/security:/sys/kernel/security:ro  # lets pa-ebpf see that the BPF LSM is loaded (kernel blocking)
+      # optional: eBPF site boundaries and the configuration checks read the host's own files (site folders,
+      # /etc/passwd, PHP-FPM pools) from here; also set [compliance] host_root = "/host" in config.toml
+      # - /:/host:ro
 volumes:
   pa-state:
