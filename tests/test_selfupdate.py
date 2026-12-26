@@ -171,6 +171,7 @@ def test_waits_for_new_releases_but_not_security_ones(env):
 def test_off_switch_major_versions_and_channel(env):
     gh = GitHub()
     assert make(env, gh, auto_install=False).run_once()["outcome"] == "off" and gh.calls == []
+    assert "enabled = false" in make(env, GitHub(), enabled=False).run_once()["message"]
     assert make(env, GitHub(), channel="security").run_once()["outcome"] == "waiting"
     big = GitHub(tag="v1.0.0")
     assert "major" in make(env, big).run_once()["message"]

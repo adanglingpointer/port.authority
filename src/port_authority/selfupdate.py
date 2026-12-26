@@ -276,7 +276,9 @@ class Updater:
         """One timer run. ``force`` (``update --install``) skips the waiting period and the off switch, never the
         signature check."""
         cfg = self.cfg
-        if not force and not (cfg.enabled and cfg.auto_install):
+        if not force and not cfg.enabled:
+            return self._record("off", "update checks are off ([updates] enabled = false), so nothing is installed")
+        if not force and not cfg.auto_install:
             return self._record("off", "automatic installs are off ([updates] auto_install = false)")
         method = self.method or install_method(self.prefix)
         if method != "installer":
