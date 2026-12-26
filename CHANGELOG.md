@@ -93,6 +93,8 @@ All notable changes to this project are documented here. The format follows
   /admin/config.php every hour for two days and scored 85 every time. A browser on a real FreePBX is untouched.
 
 ### Fixed
+- eBPF connection checks no longer report connects to port 0 as "unusual connection". glibc's getaddrinfo()
+  makes them to pick a source address and sends nothing; Postfix smtpd set it off on the live decoy.
 - `port-authority ebpf status` no longer prints the whole BPF verifier log when site boundaries use the
   bounded-loop walk; it says why in one line ("bounded loop (no bpf_loop on this kernel)").
 - Saving setup again on the dashboard dropped the alert channels and web logs that the first run set up, and
