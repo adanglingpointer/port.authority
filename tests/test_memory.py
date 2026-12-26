@@ -58,6 +58,14 @@ def watcher(root, clock, **mem):
     return w, hits
 
 
+
+@pytest.fixture
+def own_pid_outside_fake_proc(monkeypatch):
+    """The code skips its own pid. The fake /proc trees use small pids (100, 200 ...), which the test process
+    itself can have in a fresh container, so it must not look like one of them."""
+    monkeypatch.setattr(os, "getpid", lambda: 4_000_000)
+
+@pytest.mark.usefixtures("own_pid_outside_fake_proc")
 def test_scanner_findings(tmp_path):
     root = tmp_path / "proc"
     (root / "net").mkdir(parents=True)
@@ -93,6 +101,7 @@ def test_scanner_findings(tmp_path):
     assert len(hits) == n  # each finding is reported once
 
 
+@pytest.mark.usefixtures("own_pid_outside_fake_proc")
 def test_baseline_persists_and_relearn(tmp_path):
     root = tmp_path / "proc"
     root.mkdir()
@@ -113,6 +122,7 @@ def test_baseline_persists_and_relearn(tmp_path):
     assert oct(os.stat(tmp_path / "memwatch_baseline.json").st_mode & 0o777) == "0o600"
 
 
+@pytest.mark.usefixtures("own_pid_outside_fake_proc")
 def test_allowed_memfd_and_restart_needed(tmp_path, monkeypatch):
     # the upgraded library must still exist on disk; its path differs between distros (Alpine has no x86_64-linux-gnu)
     real_exists = os.path.exists
