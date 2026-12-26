@@ -149,6 +149,13 @@ jobs:
           rc=$?
           if [ $rc -eq 77 ]; then echo "::warning::eBPF hooks not attachable on this runner"; exit 0; fi
           exit $rc
+      - name: Live test again with the bounded-loop path walk (what kernels before 5.17 load)
+        run: |
+          set +e
+          sudo PA_EBPF_BOUNDED_WALK=1 python3 agent/test/live_test.py agent/pa-ebpf
+          rc=$?
+          if [ $rc -eq 77 ]; then echo "::warning::eBPF hooks not attachable on this runner"; exit 0; fi
+          exit $rc
       - name: Live CVE shield test (refused operations, count mode, exemptions)
         run: |
           set +e

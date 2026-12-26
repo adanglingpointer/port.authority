@@ -75,6 +75,12 @@ All notable changes to this project are documented here. The format follows
   /admin/config.php every hour for two days and scored 85 every time. A browser on a real FreePBX is untouched.
 
 ### Fixed
+- eBPF site boundaries on kernels before 5.17 (Ubuntu 20.04/22.04 HWE 5.15, Debian 11/12): the blocking
+  hook was refused ("invalid func unknown#181", `bpf_loop`), so `site_block` could never refuse an open. A
+  bounded-loop version now loads there instead, and CI runs the live test with it too.
+- eBPF site boundaries in Docker found no sites, because site discovery read the image's own `/`. It now
+  uses `[compliance] host_root`; the compose file has a commented `/:/host:ro` line for it. Both found on
+  the live test server (Plesk, Ubuntu 20.04, kernel 5.15).
 - eBPF: running a setuid-root program was reported as "kernel-level privilege escalation" (score 95) when
   port.authority runs in a container, because the program's file is not visible there and `/proc/<pid>/exe` of
   a setuid process cannot be read without `CAP_SYS_PTRACE`. Seen on the live test server for every Plesk panel

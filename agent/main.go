@@ -258,10 +258,20 @@ func (l *loader) attach(block, shieldsOnly bool) (links []link.Link, status map[
 	if block {
 		// Attached on its own: a kernel that refuses it must not lose the other blocks.
 		lsmAttach := func(p *ebpf.Program) (link.Link, error) { return link.AttachLSM(link.LSMOptions{Program: p}) }
-		if err := add("pa_lsm_file_open", lsmAttach); err != nil {
-			status["pa_lsm_file_open"] = "unavailable: " + err.Error()
-		} else {
+		// pa_lsm_file_open walks the path with bpf_loop (5.17+); pa_lsm_file_open_bounded does the same walk
+		// with plain bounded loops for older kernels (5.15 refuses bpf_loop as "invalid func unknown#181").
+		// PA_EBPF_BOUNDED_WALK=1 picks the bounded one directly (tests).
+		err := errors.New("skipped (PA_EBPF_BOUNDED_WALK=1)")
+		if os.Getenv("PA_EBPF_BOUNDED_WALK") != "1" {
+			err = add("pa_lsm_file_open", lsmAttach)
+		}
+		if err == nil {
 			status["pa_lsm_file_open"] = "lsm"
+		} else if berr := add("pa_lsm_file_open_bounded", lsmAttach); berr == nil {
+			status["pa_lsm_file_open"] = "lsm"
+			status["pa_lsm_file_open_walk"] = "bounded loop (bpf_loop: " + err.Error() + ")"
+		} else {
+			status["pa_lsm_file_open"] = "unavailable: " + err.Error() + "; bounded: " + berr.Error()
 		}
 		blocking = true
 		for _, name := range lsmPrograms {

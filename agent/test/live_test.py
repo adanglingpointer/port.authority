@@ -216,6 +216,9 @@ def main() -> int:
     time.sleep(0.3)
     as_site_user(b + "wp-config.php")
     check("site boundaries: an allowed pair stays quiet", expect("site", timeout=1.0) is None)
+    if os.environ.get("PA_EBPF_BOUNDED_WALK") == "1" and hooks.get("pa_lsm_file_open") == "lsm":
+        check("site blocking uses the bounded-loop walk (kernels before 5.17)",
+              "bounded" in hooks.get("pa_lsm_file_open_walk", ""), hooks.get("pa_lsm_file_open_walk", ""))
     if hooks.get("pa_lsm_file_open") == "lsm":
         cmd({"op": "sites", **sites, "mode": 2})
         time.sleep(0.3)
