@@ -24,5 +24,6 @@ services:
       - /var/log/nginx:/var/log/nginx:ro         # optional: web-log sensor
       - /var/log/auth.log:/var/log/auth.log:ro   # optional: SSH sensor (set source = "file")
       - /lib/modules:/lib/modules:ro
+      - /sys/kernel/security:/sys/kernel/security:ro  # lets pa-ebpf see that the BPF LSM is loaded (kernel blocking)
 volumes:
   pa-state:
