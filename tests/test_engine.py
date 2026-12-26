@@ -5,7 +5,7 @@ import pytest
 from port_authority.config import BehaviorConfig
 from port_authority.engine.behavior import BehaviorTracker
 from port_authority.engine.model import PayloadModel
-from port_authority.engine.normalize import extract_sni, is_probably_binary, normalize
+from port_authority.engine.normalize import extract_sni, is_probably_binary, normalize, shannon_entropy
 from port_authority.engine.rules import RuleEngine, load_custom_rules
 
 from .conftest import http
@@ -182,3 +182,9 @@ def test_sni_extraction():
     assert is_probably_binary(hello)
     assert extract_sni(b"GET / HTTP/1.1") is None
     assert extract_sni(hello[:20]) is None
+
+
+def test_entropy_of_one_repeated_byte_is_plain_zero():
+    h = shannon_entropy(b"\x00" * 64)
+    assert h == 0.0 and f"{h:.1f}" == "0.0"
+    assert round(shannon_entropy(bytes(range(256))), 6) == 8.0
