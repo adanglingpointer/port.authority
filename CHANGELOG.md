@@ -109,7 +109,7 @@ All notable changes to this project are documented here. The format follows
   python3.9 on Ubuntu 20.04. Python 3.14 is preferred where it is installed.
 - CI: Python 3.14 (Fedora 43+, Ubuntu 26.04, Arch) joins the test matrix, and a new weekly workflow
   (`distros.yml`) runs the installer, the whole suite as root (live nftables tests with each release's own nft)
-  and a probe on 31 distribution releases, and installs the built packages with each package manager.
+  and a probe on 30 distribution releases, and installs the built packages with each package manager.
 - `port-authority ebpf status` no longer prints the whole BPF verifier log when site boundaries use the
   bounded-loop walk; it says why in one line ("bounded loop (no bpf_loop on this kernel)").
 - Saving setup again on the dashboard dropped the alert channels and web logs that the first run set up, and
