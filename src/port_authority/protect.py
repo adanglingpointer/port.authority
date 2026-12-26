@@ -11,6 +11,7 @@ import os
 import socket
 import threading
 import time
+from pathlib import Path
 from typing import Any, Dict, List, Optional
 
 from .auth import ROLE_ADMIN, ROLE_VIEWER, Identity
@@ -151,7 +152,8 @@ class ProtectMixin(DaemonBase):
         self.dos = DosGuard(lambda: self.cfg.dos, self.mode, firewall=lambda: self.firewall, report=self._report_dos,
                             publish=self.bus.publish, skip_source=self._dos_skip)
         from .updates import UpdateChecker
-        self.updates = UpdateChecker(lambda: self.cfg.updates, publish=self.bus.publish)
+        self.updates = UpdateChecker(lambda: self.cfg.updates, publish=self.bus.publish,
+                                     result_path=lambda: Path(self.cfg.general.state_dir) / "update-last.json")
 
     def _attach_protect(self, pipeline) -> None:
         if self.crs is None:

@@ -8,8 +8,9 @@ PURGE=0
 
 echo "==> stopping service"
 if command -v systemctl >/dev/null 2>&1 && [[ -d /run/systemd/system ]]; then
-  systemctl disable --now port-authority 2>/dev/null || true
-  rm -f /etc/systemd/system/port-authority.service
+  systemctl disable --now port-authority port-authority-update.timer 2>/dev/null || true
+  rm -f /etc/systemd/system/port-authority.service /etc/systemd/system/port-authority-update.service \
+    /etc/systemd/system/port-authority-update.timer
   rm -rf /etc/systemd/system/port-authority.service.d
   systemctl daemon-reload
 elif command -v rc-service >/dev/null 2>&1; then
@@ -17,6 +18,8 @@ elif command -v rc-service >/dev/null 2>&1; then
   rc-update del port-authority default 2>/dev/null || true
   rm -f /etc/init.d/port-authority
 fi
+rm -f /etc/periodic/daily/port-authority-update
+rm -rf /opt/port-authority/venv.prev
 
 echo "==> removing nftables tables and XDP program"
 if command -v nft >/dev/null 2>&1; then

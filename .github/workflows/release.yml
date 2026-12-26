@@ -64,6 +64,16 @@ jobs:
           name="port-authority-${GITHUB_REF_NAME#v}"
           git archive --format=tar.gz --prefix="$name/" -o "dist/$name-full.tar.gz" "$GITHUB_REF_NAME"
           (cd dist && sha256sum ./*.tar.gz ./*.whl ./*.deb ./*.rpm ./*.apk ./*.pkg.tar.zst ./pa-ebpf-* > SHA256SUMS)
+      - name: Sign SHA256SUMS (installed hosts install only releases with this signature; docs/updates.md)
+        env:
+          RELEASE_SIGNING_KEY: ${{ secrets.RELEASE_SIGNING_KEY }}
+        run: |
+          if [ -z "$RELEASE_SIGNING_KEY" ]; then
+            echo "::error::the RELEASE_SIGNING_KEY secret is not set; installed hosts would refuse this release"
+            exit 1
+          fi
+          python scripts/release-key.py sign dist/SHA256SUMS
+          python scripts/release-key.py verify dist/SHA256SUMS
       - uses: softprops/action-gh-release@v2
         with:
           generate_release_notes: true
@@ -76,6 +86,7 @@ jobs:
             dist/*.pkg.tar.zst
             dist/pa-ebpf-linux-*
             dist/SHA256SUMS
+            dist/SHA256SUMS.sig
 
   package-smoke:
     # Install each built package in a clean container and run the CLI.
