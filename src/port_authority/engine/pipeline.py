@@ -49,6 +49,7 @@ PROXY_PACKET_NOTE = ("source address is a shared proxy ({proxy}) relaying visito
                      "proxy address not banned")
 # How long a visitor caught harvesting through a trusted proxy has their proxied requests dropped.
 PROXIED_VISITOR_HOLD = 3600.0
+PROXY_VISITOR_NOTE = "via shared proxy ({proxy}) for visitor {client}"
 # Let's Encrypt (and other ACME) validation fetches: a random token, nothing else. The model has nothing to judge
 # there and once scored one 0.47 (live, 23 Dec 2026); a false block here would break certificate renewal.
 _ACME_CHALLENGE = re.compile(r"^/\.well-known/acme-challenge/[A-Za-z0-9_-]{16,128}$")
@@ -494,6 +495,13 @@ class Pipeline:
                 PROXY_PACKET_NOTE.format(proxy=obs.via_proxy, client=forwarded_client(obs.payload, obs.text))
                 if obs.sensor == "nfqueue" else SHARED_PROXY_NOTE.format(proxy=obs.via_proxy or "a trusted proxy")]
             decision.reasons = reasons
+        elif inbound and obs.shared_address and obs.sensor == "nfqueue":
+            # below the blocking score the record would otherwise name only the proxy's edge (live decoy, 26 Dec
+            # 2026: a Cloudflare edge was flagged for a visitor's request and the visitor appeared nowhere)
+            visitor = forwarded_client(obs.payload, obs.text)
+            if visitor != "unknown":
+                reasons = reasons + [PROXY_VISITOR_NOTE.format(proxy=obs.via_proxy, client=visitor)]
+                decision.reasons = reasons
         elif spoofable and not may_punish and (would_block or obs.forgeable):
             decision.unverified = True
             reasons = reasons + [
@@ -531,7 +539,11 @@ class Pipeline:
                 decision.review = True
 
         text_excerpt = excerpt if excerpt is not None else content.excerpt
-        country = self._country(obs.src_ip if inbound else obs.dst_ip)
+        country_ip = obs.src_ip if inbound else obs.dst_ip
+        if inbound and obs.shared_address and obs.sensor == "nfqueue":
+            visitor = forwarded_client(obs.payload, obs.text)  # the edge's country says where the CDN is, not who
+            country_ip = visitor if visitor != "unknown" else country_ip
+        country = self._country(country_ip)
         if self.store is not None and score >= self.cfg.general.log_threshold:
             decision.event_id = self.store.add_event(
                 ts=obs.ts, sensor=obs.sensor, src_ip=obs.src_ip, src_port=obs.src_port, dst_ip=obs.dst_ip,
