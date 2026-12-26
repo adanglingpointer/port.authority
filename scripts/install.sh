@@ -31,6 +31,7 @@ WITH_HOST_DEFENSE=0
 WITH_INTEGRITY=0
 WITH_HOTPATCH=0
 WITH_HUB=0
+NO_AUTO_UPDATE=0
 
 log()  { printf '\033[1;34m==>\033[0m %s\n' "$*"; }
 warn() { printf '\033[1;33mwarning:\033[0m %s\n' "$*" >&2; }
@@ -44,6 +45,8 @@ Usage: sudo scripts/install.sh [options]
   --viewer USER      add USER to port-authority (read-only) (repeatable)
   --start            enable and start the service after installing (monitor mode)
   --no-setup         skip the first-run questions (alerts, web logs); run 'port-authority setup' later
+  --no-auto-update   do not install new signed releases on their own (still tells you about them);
+                     change later with: sudo port-authority update --auto on|off
   --with-sudoers     install /etc/sudoers.d/port-authority (service control + panic for admins)
   --no-nfqueue       skip the NetfilterQueue build (web-log sensor + lists only)
   --with-xdp         install clang/libbpf/bpftool, build the XDP fast-path object, add the systemd drop-in
@@ -74,6 +77,7 @@ while [[ $# -gt 0 ]]; do
     --start) START=1; shift ;;
     --no-setup) SETUP=0; shift ;;
     --with-sudoers) WITH_SUDOERS=1; shift ;;
+    --no-auto-update) NO_AUTO_UPDATE=1; shift ;;
     --no-nfqueue) NO_NFQUEUE=1; shift ;;
     --with-xdp) WITH_XDP=1; shift ;;
     --with-ebpf) WITH_EBPF=1; shift ;;
@@ -336,15 +340,20 @@ if [[ $NO_SERVICE -eq 0 ]]; then
       install -D -m 0644 "$SRC/packaging/systemd/port-authority-hub.service" /etc/systemd/system/port-authority-hub.service
       log "installed port-authority-hub.service (configure [hub], then: systemctl enable --now port-authority-hub)"
     fi
+    # automatic installs of signed releases (docs/updates.md); off: --no-auto-update or `port-authority update --auto off`
+    install -D -m 0644 "$SRC/packaging/systemd/port-authority-update.service" /etc/systemd/system/port-authority-update.service
+    install -D -m 0644 "$SRC/packaging/systemd/port-authority-update.timer" /etc/systemd/system/port-authority-update.timer
     systemctl daemon-reload
-    log "installed systemd unit port-authority.service"
+    systemctl enable --now port-authority-update.timer >/dev/null 2>&1 || warn "could not enable port-authority-update.timer"
+    log "installed systemd unit port-authority.service and port-authority-update.timer"
     if [[ $START -eq 1 ]]; then
       systemctl enable --now port-authority
       log "service started (monitor mode)"
     fi
   elif command -v openrc-run >/dev/null 2>&1 || [[ -d /etc/init.d && "$FAMILY" == "alpine" ]]; then
     install -D -m 0755 "$SRC/packaging/openrc/port-authority" /etc/init.d/port-authority
-    log "installed OpenRC service /etc/init.d/port-authority"
+    install -D -m 0755 "$SRC/packaging/openrc/port-authority-update" /etc/periodic/daily/port-authority-update
+    log "installed OpenRC service /etc/init.d/port-authority and /etc/periodic/daily/port-authority-update"
     if [[ $START -eq 1 ]]; then
       rc-update add port-authority default
       rc-service port-authority start
@@ -352,6 +361,11 @@ if [[ $NO_SERVICE -eq 0 ]]; then
   else
     warn "no systemd or OpenRC detected; run 'port-authority daemon' under your init system"
   fi
+fi
+
+if [[ $NO_AUTO_UPDATE -eq 1 ]]; then
+  "$PREFIX/venv/bin/port-authority" update --auto off --config "$ETC/config.toml" \
+    || warn "could not turn automatic installs off; run: sudo port-authority update --auto off"
 fi
 
 if [[ $WITH_SUDOERS -eq 1 ]]; then

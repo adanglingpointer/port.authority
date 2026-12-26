@@ -1,6 +1,7 @@
 """CLI commands for the protection add-ons (registered by cli.build_parser)."""
 from __future__ import annotations
 
+import argparse
 import json
 import os
 import sys
@@ -276,16 +277,58 @@ def render_profile(s: dict) -> str:
 
 
 def render_update(r: dict) -> str:
-    if not r.get("repo"):
-        return "update check is off: set [updates] enabled = true and repo = \"owner/name\" (docs/updates.md)"
+    if not r.get("repo") or not r.get("enabled"):
+        return "update checks are off: set [updates] enabled = true (docs/updates.md)"
     if r.get("error"):
-        return f"running {r['running']}; {r['error']}"
-    if r.get("latest") is None:
-        return f"running {r['running']}; not checked yet (sudo port-authority update --now)"
-    if r["update_available"]:
-        return (f"UPDATE AVAILABLE: {r['latest']} (running {r['running']})\n  {r['url']}\n"
-                "  install it with your package manager or the installer; port.authority does not update itself")
-    return f"up to date: running {r['running']}, latest release {r['latest']}"
+        out = [f"running {r['running']}; {r['error']}"]
+    elif r.get("latest") is None:
+        out = [f"running {r['running']}; not checked yet (sudo port-authority update --now)"]
+    elif r["update_available"]:
+        out = [f"UPDATE AVAILABLE: {r['latest']} (running {r['running']})", f"  {r['url']}"]
+    else:
+        out = [f"up to date: running {r['running']}, latest release {r['latest']}"]
+    method = r.get("install_method")
+    if method == "installer":
+        out.append("automatic installs: " + ("on (port-authority-update.timer; off: sudo port-authority update --auto off)"
+                                             if r.get("auto_install") else
+                                             "off (on: sudo port-authority update --auto on; now: --install)"))
+    elif method:
+        out.append("automatic installs: not on this host (installed as a " + ("distribution package" if method == "package"
+                   else "container" if method == "container" else "custom install") + "); update it the way you installed it")
+    last = r.get("last_install")
+    if last:
+        out.append(f"last install: {last['outcome']} {_ago(last.get('at'))}: {last.get('message')}")
+    run = r.get("last_run")
+    if run:
+        out.append(f"last check by the timer: {_ago(run.get('at'))}: {run.get('message')}")
+    return "\n".join(out)
+
+
+def cmd_update(args) -> int:
+    """Read-only questions go to the daemon. Installing and the off switch act on this host and need root."""
+    if not (args.install or args.run or args.auto):
+        return _remote(args, "update.check" if args.now else "update.status", render_update)
+    from pathlib import Path
+
+    from .config import DEFAULT_CONFIG_PATH, load_config
+    from .selfupdate import UpdateError, Updater, set_auto_install
+    if os.geteuid() != 0:
+        print("error: run this with sudo", file=sys.stderr)
+        return 2
+    cfg_path = Path(args.config) if args.config else DEFAULT_CONFIG_PATH
+    if args.auto:
+        target = set_auto_install(cfg_path, args.auto == "on")
+        print(f"automatic installs are {args.auto} (written to {target})")
+        return 0
+    cfg = load_config(cfg_path)
+    up = Updater(cfg.updates, cfg_path, Path(cfg.general.state_dir), socket_path=cfg.general.socket_path)
+    try:
+        res = up.run_once(force=args.install)
+    except UpdateError as exc:
+        print(f"update: {exc}", file=sys.stderr)
+        return 1
+    print(res["message"])
+    return 1 if res["outcome"] in ("failed", "rolled_back", "refused") else 0
 
 
 def render_proposal(p: dict) -> str:
@@ -711,9 +754,13 @@ def register(sub, sp: Callable) -> None:
     sp(sub, "profile", help="resource profile (full/lite) and what it turned down").set_defaults(
         func=lambda a: _remote(a, "status", render_profile))
 
-    p = sp(sub, "update", help="check whether a newer release exists (never installs)")
+    p = sp(sub, "update", help="new releases: check, install, or turn automatic installs on/off")
     p.add_argument("--now", action="store_true", help="ask GitHub now (admin)")
-    p.set_defaults(func=lambda a: _remote(a, "update.check" if a.now else "update.status", render_update))
+    p.add_argument("--install", action="store_true",
+                   help="install the latest signed release now, health-check it, roll back on failure (root)")
+    p.add_argument("--auto", choices=["on", "off"], help="turn automatic installs on or off (root)")
+    p.add_argument("--run", action="store_true", help=argparse.SUPPRESS)  # port-authority-update.timer
+    p.set_defaults(func=cmd_update)
 
     p = sp(sub, "shields", help="narrow blocks for specific known vulnerabilities (CVE shields)")
     p.add_argument("--explain", action="store_true", help="what each shield refuses, what it can break, how to opt out")

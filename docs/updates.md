@@ -1,52 +1,99 @@
 # Updates
 
-## What exists today: an update check
+port.authority keeps itself up to date. Hosts installed with `scripts/install.sh` install new signed releases on
+their own; every host is told when a new release exists.
 
-Off by default. It tells you about a new release; it never downloads or installs anything.
+## Turning it off
+
+```bash
+sudo port-authority update --auto off     # tell me about new releases, never install them
+sudo port-authority update --auto on
+sudo ./scripts/install.sh --no-auto-update   # the same, at install time
+```
+
+`--auto off` writes `conf.d/60-updates.toml` with `auto_install = false`. To stop the update checks as well, set
+`[updates] enabled = false`.
+
+## Settings
 
 ```toml
 [updates]
-enabled = true
-repo = "owner/name"    # the GitHub repository that publishes port.authority releases
-interval = "24h"
+enabled = true                              # false: no checks and no installs
+repo = "adanglingpointer/port.authority"    # where releases are published
+interval = "24h"                            # how often the daemon checks, to tell you
+auto_install = true                         # the off switch
+delay = "24h"                               # wait after a release is published ([security] releases do not)
+channel = "stable"                          # "security": install only releases marked [security]
+allow_major = false                         # 1.x -> 2.x waits for you
 ```
 
-Once per interval the daemon asks GitHub for the latest release, compares it with the running version and
-raises one alert (kind `update`) per new version. `port-authority update` shows the state and
-`sudo port-authority update --now` checks immediately. The request is a plain GET; nothing about the host is sent.
+## Commands
 
-Detection content already updates on its own: threat-intel feeds, country data and imported rule sets refresh on
-their own timers. This page is about the program itself.
+```bash
+port-authority update                   # running version, latest release, automatic installs on/off, last result
+sudo port-authority update --now        # ask GitHub now
+sudo port-authority update --install    # install the latest signed release now (skips the wait, never the signature)
+systemctl list-timers port-authority-update.timer
+journalctl -u port-authority-update     # what the last runs did
+```
 
-## Why the daemon does not update itself
+## How a host updates itself
 
-The daemon runs as root on every host it protects. A self-updater is a channel that installs new root code on
-all of them at once. If the release account or the signing key is ever stolen, every install is compromised in
-one step, and a bad release can break filtering everywhere at the same time. So automatic installs must not
-ship before signing and rollback exist.
+`port-authority-update.timer` runs `port-authority update --run` every 6 hours, at a random time within each
+6-hour window, so a release does not reach every host at once (`/etc/periodic/daily` with a random wait of up to
+6 hours on Alpine and other OpenRC systems). Each run:
 
-## Design for automatic installs (not built yet)
+1. Asks GitHub for the latest release. Installs nothing from `main` or from pre-releases.
+2. Waits until the release has been out for `delay` (24 hours), so a bad release can be pulled before most hosts
+   take it. A release whose title or notes contain `[security]` is installed at the next run. A new major version
+   is never installed without you.
+3. Downloads `SHA256SUMS` and `SHA256SUMS.sig` and checks the Ed25519 signature against the release keys built
+   into the installed program (`src/port_authority/data/release-keys.pub`). An unsigned or wrongly signed release
+   is refused and you get an alert.
+4. Downloads `port-authority-<version>-full.tar.gz`, checks its SHA-256 against the signed list, unpacks it
+   (refusing absolute paths, `..`, links leaving the tree and device files), and runs the new code's
+   `--version` and `check-config` against your live configuration. If either fails, nothing is changed.
+5. Copies `/opt/port-authority/venv` to `venv.prev`, installs the new version into the virtualenv, replaces the
+   pa-ebpf agent (if this host has one) and the systemd units that the installer placed, and restarts the service.
+6. Waits up to 90 seconds for the daemon to answer on its control socket with the new version and, if the
+   firewall is on, its nftables table loaded.
+7. If anything after step 4 fails, puts the old virtualenv, agent and units back, restarts the old version and
+   does not try that version again (`--install` still can).
 
-**Option A — signed packages and the distro's own updater (recommended).** Publish `.deb` and `.rpm` packages in
-a signed apt/dnf repository. Hosts that want automatic updates use what they already trust and audit:
-`unattended-upgrades`, `dnf-automatic`, `zypper` patches. Rollback, maintenance windows, pinning and staged
-roll-outs come from the package manager. The packaging in `packaging/nfpm` is the starting point.
-
-**Option B — a built-in updater.** Opt-in only, for hosts installed from the tarball. Required safeguards:
-
-1. Releases signed with a key that is kept off the build servers; the public key is pinned in the install.
-2. Download to a staging directory, verify the signature and checksum, refuse anything older than what is installed.
-3. Run the new version's `doctor` and config check against the live config before switching.
-4. Switch atomically, restart, then health-check (control socket answers, firewall table intact, sensors up).
-5. Roll back automatically if the health check fails, and alert either way.
-6. Never cross a major version automatically; optional maintenance window; a `security-only` channel.
+The result is written to `/var/lib/port-authority/update-last.json`. After the restart, the daemon raises one
+alert (kind `update`) for it: installed, rolled back, refused, or failed.
 
 The firewall rules stay loaded in the kernel while the daemon restarts, so allow/deny/ban lists keep working
 during an update. Inline inspection pauses for the restart (NFQUEUE fails open by default).
 
-## Decisions needed before either option can be built
+## Which hosts update themselves
 
-- Where releases are published (the repository name), and whether there is a separate `stable` channel.
-- Who holds the signing key and how it is stored.
-- Option A, option B, or both.
-- Whether hosts opt in to automatic installs (recommended) or get them by default.
+| Installed with | Automatic installs | How to update |
+|---|---|---|
+| `scripts/install.sh` | yes | on its own, or `sudo port-authority update --install` |
+| `.deb`, `.rpm`, `.apk`, Arch package | no (told about releases) | your package manager |
+| Docker, Kubernetes | no (told about releases) | pull the new image |
+
+Hosts installed before automatic installs existed (0.1.1 and earlier) need the installer run once more to get the
+timer.
+
+## Release signing (maintainers)
+
+The release workflow signs `SHA256SUMS` with the `RELEASE_SIGNING_KEY` repository secret
+(`scripts/release-key.py sign`) and uploads `SHA256SUMS.sig`. A release fails to build if the secret is missing,
+and `release-key.py sign` refuses a key whose public half is not in `release-keys.pub`.
+
+Anyone who can change that secret or the workflow can ship code that every host installs as root. Keep the
+repository's admin accounts on two-factor authentication, protect the `main` branch and tags, and treat the
+secret like a root password.
+
+Rotating the key:
+
+1. `python3 scripts/release-key.py generate new.pub > new.secret` on a trusted machine.
+2. Add the contents of `new.pub` to `src/port_authority/data/release-keys.pub` (keep the old key) and release.
+   Hosts that install this release trust both keys.
+3. Put `new.secret` in the `RELEASE_SIGNING_KEY` secret, delete the local copy, and remove the old key from
+   `release-keys.pub` in the next release.
+
+If the key is stolen, do step 2 and 3 at once and publish a `[security]` release signed with the old key that
+removes it; hosts that miss that release keep trusting the stolen key until they are reinstalled.

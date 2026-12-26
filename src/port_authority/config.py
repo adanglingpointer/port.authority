@@ -1850,16 +1850,28 @@ class HotpatchConfig:
 
 @dataclass
 class UpdatesConfig:
-    """Check for new port.authority releases (docs/updates.md). It only tells you; it never installs."""
-    enabled: bool = False
-    repo: str = ""                    # GitHub "owner/name" that publishes the releases
-    interval: Any = "24h"
+    """New port.authority releases (docs/updates.md): the daemon tells you about them, and hosts installed with
+    scripts/install.sh install signed releases on their own (port-authority-update.timer)."""
+    enabled: bool = True
+    repo: str = "adanglingpointer/port.authority"   # GitHub "owner/name" that publishes the releases
+    interval: Any = "24h"             # how often the daemon checks, to tell you
+    auto_install: bool = True         # the off switch: false = tell me, never install
+    delay: Any = "24h"                # wait this long after a release is published ([security] releases do not wait)
+    channel: str = "stable"           # "stable": every release; "security": only releases marked [security]
+    allow_major: bool = False         # install a new major version (1.x -> 2.x) without asking
 
     def __post_init__(self) -> None:
         self.interval = parse_duration(self.interval)
         if self.interval < 3600:
             raise ConfigError("updates.interval must be at least 1h")
+        self.delay = parse_duration(self.delay)
+        if not 0 <= self.delay <= 30 * 86400:
+            raise ConfigError("updates.delay must be between 0 and 30d")
+        if self.channel not in ("stable", "security"):
+            raise ConfigError('updates.channel must be "stable" or "security"')
         if self.repo and not re.fullmatch(r"[A-Za-z0-9_.-]{1,100}/[A-Za-z0-9_.-]{1,100}", self.repo):
+            raise ConfigError("updates.repo must look like owner/name")
+        if ".." in self.repo:
             raise ConfigError("updates.repo must look like owner/name")
         if self.enabled and not self.repo:
             raise ConfigError("updates.enabled needs updates.repo (owner/name)")

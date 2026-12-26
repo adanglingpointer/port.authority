@@ -1,0 +1,5 @@
+# Public keys whose signature on a release's SHA256SUMS lets port.authority install that release on its own.
+# Blocks are separated by a blank line. The secret half is the RELEASE_SIGNING_KEY repository secret, used only by
+# .github/workflows/release.yml. Rotating: docs/updates.md.
+untrusted comment: port.authority release key
+RWQvA3/fxkLUKQOlszbAhdLlkDJJS2f4u0WWmBbK0Id6WeOCoqT0V4iM
