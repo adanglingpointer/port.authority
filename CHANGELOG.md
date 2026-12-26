@@ -75,6 +75,9 @@ All notable changes to this project are documented here. The format follows
   /admin/config.php every hour for two days and scored 85 every time. A browser on a real FreePBX is untouched.
 
 ### Fixed
+- Site boundaries on kernels before 5.17: the 5.15 kernel refused the bounded-loop `lsm/file_open` program
+  ("R1 unbounded memory access"), so site crossings could be reported but not refused. The compiler had dropped
+  the bounds masks on the path buffer offset; they are now kept.
 - Requests through Cloudflare (or another trusted proxy) that score below the blocking threshold now name the
   visitor in the event ("via shared proxy (cloudflare) for visitor ..."), and the event's country is the
   visitor's, not the edge's. Before, such events named only the Cloudflare edge address.

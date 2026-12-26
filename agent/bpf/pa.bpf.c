@@ -717,9 +717,14 @@ static __always_inline int walk_path_bounded(struct file *file, char *out)
 		off = pb->off;
 		if (j >= n || off >= PATH_LEN - 1)
 			break;
+		/* hide off's range from the compiler so it keeps the masks below: the check above already implies
+		 * them, and without the barrier clang drops them and bounds only a copy of off, which the 5.15
+		 * verifier does not carry back (live, 26 Dec 2026: "R1 unbounded memory access" at the read below) */
+		barrier_var(off);
 		idx = off & (PATH_LEN - 1);
 		pb->buf[idx] = '/';
 		idx = (off + 1) & (PATH_LEN - 1);
+		barrier_var(idx);
 		r = bpf_probe_read_kernel_str(pb->buf + idx, 64, (const void *)pb->names[(n - 1 - j) & (MAX_DEPTH - 1)]);
 		if (r <= 0)
 			break;
