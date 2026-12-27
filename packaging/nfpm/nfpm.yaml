@@ -30,8 +30,8 @@ depends:
 overrides:
   deb:
     depends:
-      - python3 (>= 3.9)
-      - python3-venv
+      - python3 (>= 3.9) | python3.9      # Ubuntu 20.04: python3 is 3.8, python3.9 is in its archive
+      - python3-venv (>= 3.9) | python3.9-venv  # without the version, python3.8's python3-venv satisfies it
       - nftables
     recommends:
       - python3-netfilterqueue
@@ -39,7 +39,8 @@ overrides:
       - bpftool
   rpm:
     depends:
-      - python3 >= 3.9
+      # RHEL 8 and its rebuilds (python3 is 3.6) have python3.11; SLES/openSUSE Leap 15 have python311
+      - (python3 >= 3.9 or python3.11 or python311)
       - nftables
     recommends:
       - python3-netfilterqueue

@@ -167,8 +167,10 @@ def full_firewall():
 def test_render_all_features():
     fw, lists = full_firewall()
     script = fw.render(lists)
-    assert "add element inet port_authority intel_in_v4 { 5.188.10.0/23, 5.188.11.0/24 }" not in script  # collapsed
-    assert "add element inet port_authority intel_in_v4 { 5.188.10.0/23 }" in script
+    assert "5.188.11.0/24" not in script  # collapsed
+    assert "set intel_in_v4 { type ipv4_addr; flags interval; auto-merge; elements = { 5.188.10.0/23 } }" in script
+    # nft 0.9.x (RHEL 8, Ubuntu 20.04) cannot add elements to a set made in the same "delete table" transaction
+    assert not [line for line in script.splitlines() if line.startswith(("add element", "flush set"))]
     assert 'tcp dport { 22 } ip saddr != @geo_allow_v4 counter drop' in script
     assert "update @rl0_v4 { ip saddr limit rate over 10/minute burst 5 packets }" in script
     assert "udp dport { 53 } ct state new limit rate over 200/second burst 10 packets" in script
@@ -177,7 +179,8 @@ def test_render_all_features():
     assert "chain output {" in script and "queue num 1 bypass" in script
     assert 'ip daddr @intel_out_v4 ct state new counter queue num 1 comment "pa-intel-out"' in script
     assert 'type filter hook ingress device "lo" priority -500' in script
-    assert "add element netdev port_authority_fast block_v4 { 5.5.0.0/16, 5.188.10.0/23, 203.0.113.0/24 }" in script
+    assert ("set block_v4 { type ipv4_addr; flags interval; auto-merge; "
+            "elements = { 5.5.0.0/16, 5.188.10.0/23, 203.0.113.0/24 } }") in script
 
 
 def test_geo_allow_rules_absent_until_active():
