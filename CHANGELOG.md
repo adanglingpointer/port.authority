@@ -5,6 +5,8 @@ All notable changes to this project are documented here. The format follows
 
 ## [Unreleased]
 
+## [0.2.0] - 2026-12-27
+
 ### Added
 - Setup (terminal and dashboard) asks about the optional AI helper: Anthropic, OpenAI, Gemini, Ollama or any
   OpenAI-compatible service, its model and API key (stored in `secrets.toml`), and whether it may draft virtual
