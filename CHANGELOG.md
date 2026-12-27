@@ -5,6 +5,9 @@ All notable changes to this project are documented here. The format follows
 
 ## [Unreleased]
 
+### Fixed
+- The eBPF agent reported version 0.1.1 in 0.2.0. A test now fails when its version and the package version differ.
+
 ## [0.2.0] - 2026-12-27
 
 ### Added
