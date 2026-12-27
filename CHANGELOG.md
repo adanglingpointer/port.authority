@@ -111,6 +111,9 @@ All notable changes to this project are documented here. The format follows
 - CI: Python 3.14 (Fedora 43+, Ubuntu 26.04, Arch) joins the test matrix, and a new weekly workflow
   (`distros.yml`) runs the installer, the whole suite as root (live nftables tests with each release's own nft)
   and a probe on 30 distribution releases, and installs the built packages with each package manager.
+- Alerts no longer show an entropy of "-0.0 bits/byte" for a payload of one repeated byte.
+- eBPF connection checks no longer report connects to port 0 as "unusual connection". glibc's getaddrinfo()
+  makes them to pick a source address and sends nothing; Postfix smtpd set it off on the live decoy.
 - `port-authority ebpf status` no longer prints the whole BPF verifier log when site boundaries use the
   bounded-loop walk; it says why in one line ("bounded loop (no bpf_loop on this kernel)").
 - Saving setup again on the dashboard dropped the alert channels and web logs that the first run set up, and
