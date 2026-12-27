@@ -67,11 +67,13 @@ jobs:
         run: |
           docker run --rm --privileged -v "$PWD:/src:ro" "${{ matrix.image }}" sh -euc '
             cp -r /src /work && cd /work
+            # openSUSE mirrors are sometimes mid-sync ("Failed to retrieve new repository metadata"): retry
+            zyp() { for i in 1 2 3; do zypper --non-interactive "$@" && return 0; sleep 30; zypper --non-interactive refresh -f >/dev/null 2>&1 || true; done; return 1; }
             # bash for the installer; ip and unshare for the live tests in a private network namespace
             if command -v apk >/dev/null; then apk add --no-cache bash iproute2 util-linux-misc >/dev/null
             elif command -v pacman >/dev/null; then pacman -Syu --noconfirm iproute2 >/dev/null
             elif command -v apt-get >/dev/null; then apt-get update -qq && apt-get install -y -qq iproute2 >/dev/null
-            elif command -v zypper >/dev/null; then zypper --non-interactive install -y iproute2 util-linux >/dev/null
+            elif command -v zypper >/dev/null; then zyp install -y iproute2 util-linux >/dev/null
             elif command -v dnf >/dev/null; then dnf install -y -q iproute util-linux >/dev/null
             fi
             bash scripts/install.sh --no-service --no-kernel --no-setup
@@ -129,9 +131,11 @@ jobs:
       - name: Install with the package manager of ${{ matrix.image }}
         run: |
           docker run --rm -v "$PWD/dist:/dist:ro" "${{ matrix.image }}" sh -euc '
+            # openSUSE mirrors are sometimes mid-sync ("Failed to retrieve new repository metadata"): retry
+            zyp() { for i in 1 2 3; do zypper --non-interactive "$@" && return 0; sleep 30; zypper --non-interactive refresh -f >/dev/null 2>&1 || true; done; return 1; }
             case "${{ matrix.kind }}" in
               deb) apt-get update -qq && DEBIAN_FRONTEND=noninteractive apt-get install -y -qq /dist/*.deb ;;
-              rpm) if command -v zypper >/dev/null; then zypper --non-interactive install --allow-unsigned-rpm /dist/*.rpm
+              rpm) if command -v zypper >/dev/null; then zyp install --allow-unsigned-rpm /dist/*.rpm
                    else dnf install -y -q /dist/*.rpm; fi ;;
               apk) apk add --no-cache --allow-untrusted /dist/*.apk ;;
               archlinux) pacman -Syu --noconfirm >/dev/null && pacman -U --noconfirm /dist/*.pkg.tar.zst ;;
