@@ -9,6 +9,33 @@ permissions:
   contents: read
 
 jobs:
+  no-session-links:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - name: No Claude session links in commit messages or the PR description
+        env:
+          PR_BODY: ${{ github.event.pull_request.body }}
+          PR_TITLE: ${{ github.event.pull_request.title }}
+          BASE: ${{ github.event.pull_request.base.sha || github.event.before }}
+          HEAD: ${{ github.event.pull_request.head.sha || github.sha }}
+        run: |
+          pattern='Claude-Session:|claude\.ai/code/(session|project)'
+          found=0
+          if [ -n "$BASE" ] && ! printf '%s' "$BASE" | grep -q '^0*$'; then
+            if git log --format='%H%n%B' "$BASE..$HEAD" | grep -En "$pattern"; then
+              echo "::error::A commit message contains a Claude session link. Remove it (git commit --amend or rebase)."
+              found=1
+            fi
+          fi
+          if printf '%s\n%s\n' "$PR_TITLE" "$PR_BODY" | grep -Eq "$pattern"; then
+            echo "::error::The pull request description contains a Claude session link. Edit it out."
+            found=1
+          fi
+          exit $found
+
   lint:
     runs-on: ubuntu-latest
     steps:
