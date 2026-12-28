@@ -5,8 +5,14 @@ All notable changes to this project are documented here. The format follows
 
 ## [Unreleased]
 
+## [0.2.1] - 2026-12-28
+
 ### Fixed
 - The eBPF agent reported version 0.1.1 in 0.2.0. A test now fails when its version and the package version differ.
+
+### Changed
+- CI and release workflows use actions/setup-python v7, actions/setup-go v7, docker/login-action v4 and
+  docker/build-push-action v7.
 
 ## [0.2.0] - 2026-12-27
 
