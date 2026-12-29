@@ -411,20 +411,22 @@ class NftablesFirewall:
         return "\n".join(lines)
 
     def _render_shield(self) -> List[str]:
-        """CVE-2026-139281: the conntrack fragment code can only go wrong when an extension header sits before
-        the Fragment header. Those fragments are matched here, at priority -450: before the kernel reassembles
-        (-400). Ordinary fragmentation (Fragment header directly after the IPv6 header) is not matched."""
+        """ipv6-header-chains shield: header chains that real traffic does not use, matched at priority -450,
+        before the kernel reassembles fragments (-400). Fragments with an extension header before the Fragment
+        header (the conntrack fragment code goes wrong on those: CVE-2026-139281) and packets with a type 0
+        Routing Header (deprecated since RFC 5095). Ordinary fragmentation is not matched."""
         if self.shield_frag not in ("count", "drop"):
             return []
         verdict = " drop" if self.shield_frag == "drop" else ""
         rule = f'\t\tip6 nexthdr != ipv6-frag exthdr frag exists counter{verdict} comment "pa-shield-frag"'
+        rh0 = f'\t\trt type 0 counter{verdict} comment "pa-shield-rh0"'
         exempt = ", ".join(self.shield_frag_exempt)
         out: List[str] = []
         for chain, hook, peer in (("shield_pre", "prerouting", "saddr"), ("shield_out", "output", "daddr")):
             out += ["", f"\tchain {chain} {{", f"\t\ttype filter hook {hook} priority -450; policy accept;"]
             if exempt:
                 out.append(f"\t\tip6 {peer} {{ {exempt} }} accept")
-            out += [rule, "\t}"]
+            out += [rule, rh0, "\t}"]
         return out
 
     def _render_fastpath(self, allow, deny, bans, ban_net: Iterable[str] = ()) -> List[str]:
@@ -657,7 +659,8 @@ class NftablesFirewall:
                 "pa-throttle": "throttled_packets", "pa-ratelimit": "ratelimited_packets",
                 "pa-outblock": "outbound_blocked_packets", "pa-intel-out": "intel_outbound_packets",
                 "pa-outbound": "outbound_inspected_packets", "pa-fast": "fastpath_packets",
-                "pa-fast-ban": "fastpath_packets", "pa-shield-frag": "shield_fragment_packets"}
+                "pa-fast-ban": "fastpath_packets", "pa-shield-frag": "shield_fragment_packets",
+                "pa-shield-rh0": "shield_rh0_packets"}
         out = {v: 0 for v in keys.values()}
         for family, table in (("inet", self.table), ("netdev", self.fast_table)):
             try:

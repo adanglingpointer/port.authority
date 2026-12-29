@@ -44,7 +44,9 @@ char LICENSE[] SEC("license") = "GPL";
 #define PTRACE_MODE_ATTACH 0x02
 #define EPERM 1
 #define EACCES 13
+#define AF_UNIX 1
 #define AF_INET 2
+#define UNIX_PATH_MAX 108
 #define AF_INET6 10
 
 #define F_WATCH 1u          /* report memory/file/connect activity */
@@ -769,6 +771,20 @@ static __always_inline int connect_event(struct sockaddr *address)
 	if (!(flags_of(current_tgid()) & F_WATCH))
 		return 0;
 	family = BPF_CORE_READ(address, sa_family);
+	if (family == AF_UNIX) {
+		/* Unix sockets by path (abstract names start with a NUL and are skipped). Only paths under
+		 * sensitive_paths are reported: the container runtimes' API sockets (docker, containerd, podman,
+		 * kubelet) give whoever reaches them root on the host. */
+		e = new_event(EV_CONNECT);
+		if (!e)
+			return 0;
+		if (bpf_probe_read_kernel_str(e->path, UNIX_PATH_MAX, ((char *)address) + 2) <= 1 || e->path[0] != '/' ||
+		    !interesting(e->path, false))
+			return 0;
+		e->family = family;
+		emit(e);
+		return 0;
+	}
 	if (family != AF_INET && family != AF_INET6)
 		return 0;
 	e = new_event(EV_CONNECT);
@@ -905,40 +921,45 @@ int BPF_PROG(pa_lsm_ptrace, struct task_struct *child, unsigned int mode, int re
 }
 
 /* ================================================================= shields
- * Each shield refuses the one operation a specific vulnerability needs, and nothing else:
+ * Each shield closes one *class* of attack: the operation that a whole family of bugs (the known ones and
+ * the ones not found yet) needs, chosen so that ordinary software does not need it. CVEs are listed as
+ * examples of the class, not as the reason the shield exists.
  *
- *  SH_REUSEPORT  CVE-2026-52910  replacing or detaching a classic-BPF SO_REUSEPORT program frees it while
- *                                packets may still be using it. Refused: SO_ATTACH_REUSEPORT_CBPF/EBPF and
- *                                SO_DETACH_REUSEPORT_BPF on a socket whose group has a classic program
- *                                attached. A first attach, and eBPF programs, are untouched.
- *  SH_ESPINTCP   CVE-2026-46300  the page-cache write needs a TCP socket switched to ESP-in-TCP by a process
- *                                that got its network-admin rights from a user namespace. Refused:
- *                                TCP_ULP "espintcp" from a non-initial user namespace. IPsec daemons on the
- *                                host are untouched.
- *  SH_KTLS_RX    CVE-2025-39682  the bug is in the kernel-TLS receive path. Refused: SOL_TLS/TLS_RX for
- *                                processes that are not real root. TLS libraries fall back to userspace
- *                                decryption; kernel-TLS transmit (sendfile) keeps working.
- *  SH_CHARSET    CVE-2026-136270 glibc honours OUTPUT_CHARSET in setuid programs. A secure-exec program
- *                                started with that variable is killed before its first instruction. The
- *                                environment is read from the new process image, after the kernel copied
- *                                it, so it cannot be changed between the check and the use.
- *  SH_ADDRFORM   CVE-2026-143466 IPV6_ADDRFORM turns a live IPv6 socket into an IPv4 one; a listener made
- *                                from such a socket hands freed IPv6 state to new connections. Refused:
- *                                setsockopt(IPPROTO_IPV6, IPV6_ADDRFORM) for everyone. The fixed kernels
- *                                removed the option entirely, so refusing it matches them.
- *  SH_ROLE       CVE-2026-143204 a TCP socket that changes role (listener <-> connection) keeps stale state.
- *                                The fixed kernels refuse both changes. Here: connect() on a socket that
- *                                has listened is refused; listen() on a socket that has connected cannot
- *                                be refused from these hooks, so the caller is killed and the listener
- *                                receives no packets. See the programs at the end of this file.
+ *  SH_SOCKPROG   socket programs   replacing or detaching a classic-BPF SO_REUSEPORT program while packets
+ *                                  may still run it (CVE-2026-52910). Refused: SO_ATTACH_REUSEPORT_CBPF/EBPF
+ *                                  and SO_DETACH_REUSEPORT_BPF on a socket whose group has a classic program.
+ *                                  A first attach, and eBPF programs, are untouched.
+ *  SH_ULP        kernel socket     TCP upper-layer protocols (kernel TLS, ESP-in-TCP) and SOL_TLS options run
+ *                protocols         large, rarely used kernel code on data the caller controls; page-cache
+ *                                  writes and use-after-frees keep being found there (CVE-2026-145930 Dirty
+ *                                  Wrap, CVE-2026-46300, CVE-2025-39682, CVE-2023-0461). Refused: TCP_ULP of
+ *                                  any name and every SOL_TLS option, for processes that are not real root
+ *                                  in the initial user namespace. Web servers configured for kernel TLS are
+ *                                  exempted by cgroup by the daemon.
+ *  SH_SETUID_ENV setuid            glibc and the dynamic loader read environment variables in setuid
+ *                environment       programs, and each such variable has had its own bug (OUTPUT_CHARSET
+ *                                  CVE-2026-136270, GLIBC_TUNABLES CVE-2023-4911, GCONV_PATH CVE-2021-4034,
+ *                                  LD_AUDIT CVE-2010-3856). A secure-exec program started with any variable
+ *                                  named in shield_env (FNV-1a of the name) is killed before it runs. The
+ *                                  environment is read from the new process image, after the kernel copied
+ *                                  it, so it cannot be changed between the check and the use.
+ *  SH_ADDRFORM   socket            converting a live socket to another address family (IPV6_ADDRFORM,
+ *                conversion        CVE-2026-143466) leaves state of one family in a socket of the other.
+ *                                  Refused for everyone: the option has been obsolete since 1999 and the
+ *                                  fixed kernels removed it.
+ *  SH_ROLE       socket roles      a TCP socket that changes role (listener <-> connection) keeps stale state
+ *                                  (CVE-2026-143204). The fixed kernels refuse both changes. Here: connect()
+ *                                  on a socket that has listened is refused; listen() on a socket that has
+ *                                  connected cannot be refused from these hooks, so the caller is killed and
+ *                                  the listener receives no packets. See the programs at the end of this file.
  *
  * Modes (map shield_modes[id]): 0 off, 1 count (report only), 2 block. Processes whose real uid is in
  * shield_uids or whose cgroup (v2) id is in shield_cgroups are exempt.
  */
-#define SH_REUSEPORT 1
-#define SH_ESPINTCP 2
-#define SH_KTLS_RX 3
-#define SH_CHARSET 4
+#define SH_SOCKPROG 1
+#define SH_ULP 2
+/* 3 was the kernel-TLS receive shield, now part of SH_ULP */
+#define SH_SETUID_ENV 4
 #define SH_ADDRFORM 5
 #define SH_ROLE 6
 #define SH_MAX 8
@@ -991,6 +1012,14 @@ struct {
 	__type(value, __u8);
 } shield_cgroups SEC(".maps");
 
+/* FNV-1a (32-bit) of environment variable names that kill a setuid program (SH_SETUID_ENV) */
+struct {
+	__uint(type, BPF_MAP_TYPE_HASH);
+	__uint(max_entries, 64);
+	__type(key, __u32);
+	__type(value, __u8);
+} shield_env SEC(".maps");
+
 struct {
 	__uint(type, BPF_MAP_TYPE_PERCPU_ARRAY);
 	__uint(max_entries, 1);
@@ -1034,23 +1063,15 @@ static __always_inline void shield_event(__u32 id, __u32 outcome, __u32 level)
 SEC("cgroup/setsockopt")
 int pa_shield_sockopt(struct bpf_sockopt *ctx)
 {
-	__u8 *ov = ctx->optval, *end = ctx->optval_end;
 	__u32 id = 0, mode = 0, level = 0;
 
-	if (ctx->level == 6 /* SOL_TCP */ && ctx->optname == 31 /* TCP_ULP */) {
-		/* the kernel takes the first optlen bytes, up to a NUL, as the name */
-		if (ov + 8 <= end && ov[0] == 'e' && ov[1] == 's' && ov[2] == 'p' && ov[3] == 'i' && ov[4] == 'n' &&
-		    ov[5] == 't' && ov[6] == 'c' && ov[7] == 'p' && (ctx->optlen == 8 || (ov + 9 <= end && ov[8] == 0))) {
-			struct task_struct___sh *t = (void *)bpf_get_current_task();
-			level = BPF_CORE_READ(t, cred, user_ns, level);
-			if (level > 0)
-				id = SH_ESPINTCP;
-		}
+	if ((ctx->level == 6 /* SOL_TCP */ && ctx->optname == 31 /* TCP_ULP */) || ctx->level == 282 /* SOL_TLS */) {
+		struct task_struct___sh *t = (void *)bpf_get_current_task();
+		level = BPF_CORE_READ(t, cred, user_ns, level);
+		if (level > 0 || (bpf_get_current_uid_gid() & 0xffffffff) != 0)
+			id = SH_ULP;
 	} else if (ctx->level == 41 /* SOL_IPV6 */ && ctx->optname == 1 /* IPV6_ADDRFORM */) {
 		id = SH_ADDRFORM;
-	} else if (ctx->level == 282 /* SOL_TLS */ && ctx->optname == 2 /* TLS_RX */) {
-		if ((bpf_get_current_uid_gid() & 0xffffffff) != 0)
-			id = SH_KTLS_RX;
 	} else if (ctx->level == 1 /* SOL_SOCKET */ &&
 		   (ctx->optname == 51 /* SO_ATTACH_REUSEPORT_CBPF */ || ctx->optname == 52 /* SO_ATTACH_REUSEPORT_EBPF */ ||
 		    ctx->optname == 68 /* SO_DETACH_REUSEPORT_BPF */)) {
@@ -1064,7 +1085,7 @@ int pa_shield_sockopt(struct bpf_sockopt *ctx)
 			sk = (void *)raw;
 			prog = BPF_CORE_READ(sk, sk_reuseport_cb, prog);
 			if (prog && BPF_CORE_READ(prog, type) == 0 /* a classic program is attached now */)
-				id = SH_REUSEPORT;
+				id = SH_SOCKPROG;
 		}
 	}
 	if (id)
@@ -1075,6 +1096,8 @@ int pa_shield_sockopt(struct bpf_sockopt *ctx)
 		ctx->optlen = 0; /* large option we did not inspect: the kernel uses the caller's buffer as is */
 	return mode == 2 ? 0 /* EPERM */ : 1;
 }
+
+#define ENV_NAME_MAX 40
 
 struct env_scan {
 	__u64 pos;
@@ -1096,11 +1119,21 @@ static long scan_env(__u64 i, struct env_scan *s)
 		s->err = 1;
 		return 1;
 	}
-	if (s->at_start && n >= 16 && buf[0] == 'O' && buf[1] == 'U' && buf[2] == 'T' && buf[3] == 'P' && buf[4] == 'U' &&
-	    buf[5] == 'T' && buf[6] == '_' && buf[7] == 'C' && buf[8] == 'H' && buf[9] == 'A' && buf[10] == 'R' &&
-	    buf[11] == 'S' && buf[12] == 'E' && buf[13] == 'T' && buf[14] == '=') {
-		s->found = 1;
-		return 1;
+	if (s->at_start) {
+		__u32 h = 2166136261u;
+		for (int k = 0; k < ENV_NAME_MAX && k < n; k++) {
+			char c = buf[k & (sizeof(buf) - 1)];
+			if (c == '=') {
+				if (k > 0 && bpf_map_lookup_elem(&shield_env, &h)) {
+					s->found = 1;
+					return 1;
+				}
+				break;
+			}
+			if (c == 0)
+				break;
+			h = (h ^ (__u8)c) * 16777619u;
+		}
 	}
 	if (n == sizeof(buf)) { /* longer than the buffer: continue inside the same string */
 		s->pos += sizeof(buf) - 1;
@@ -1120,7 +1153,7 @@ int BPF_PROG(pa_shield_exec, struct task_struct___sh *p, int old_pid, struct lin
 
 	if (!BPF_CORE_READ_BITFIELD_PROBED(bprm, secureexec))
 		return 0; /* not setuid/setgid/file-capability: glibc is not in secure mode */
-	mode = shield_mode(SH_CHARSET);
+	mode = shield_mode(SH_SETUID_ENV);
 	if (!mode)
 		return 0;
 	s.pos = BPF_CORE_READ(p, mm, env_start);
@@ -1128,11 +1161,11 @@ int BPF_PROG(pa_shield_exec, struct task_struct___sh *p, int old_pid, struct lin
 	s.at_start = 1;
 	bpf_loop(1 << 16, scan_env, &s, 0);
 	if (s.found) {
-		shield_event(SH_CHARSET, mode == 2, 0);
+		shield_event(SH_SETUID_ENV, mode == 2, 0);
 		if (mode == 2)
 			bpf_send_signal(9 /* SIGKILL: delivered before the program runs */);
 	} else if (s.err || s.pos < s.end) {
-		shield_event(SH_CHARSET, 2, 0); /* environment could not be read completely: reported, not blocked */
+		shield_event(SH_SETUID_ENV, 2, 0); /* environment could not be read completely: reported, not blocked */
 	}
 	return 0;
 }

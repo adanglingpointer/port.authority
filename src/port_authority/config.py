@@ -948,6 +948,21 @@ class RuntimeConfig:
     # its user alone: a shell started under nginx, php-fpm etc. is always reported.
     launchers: List[str] = field(default_factory=lambda: [
         "cron", "crond", "anacron", "atd", "sudo", "su", "runuser", "sshd", "login", "systemd-run"])
+    # Coding agents (Claude Code, Codex, Gemini CLI...) run shells for their user all the time; they are not
+    # network services even when they run as `node`. Matched against the process name, the program and the
+    # path parts of its first arguments (node .../@anthropic-ai/claude-code/cli.js).
+    agent_processes: List[str] = field(default_factory=lambda: [
+        "claude", "claude-code", "codex", "gemini", "gemini-cli", "cursor-agent", "aider", "opencode", "goose",
+        "copilot", "crush", "qwen-code"])
+    # Package managers: not services either. What their install scripts run is judged instead (a dependency
+    # an attacker controls, by typosquatting, a re-registered abandoned name or a hijacked account, runs here).
+    package_managers: List[str] = field(default_factory=lambda: [
+        "npm", "npx", "pnpm", "yarn", "bun", "pip", "pip3", "pip3.*", "uv", "pipx", "poetry", "pdm", "cargo", "gem",
+        "bundle", "composer"])
+    install_downloaders: List[str] = field(default_factory=lambda: [
+        "curl", "wget", "nc", "ncat", "netcat", "socat", "telnet", "ftp", "tftp"])
+    install_score: int = 85        # an install script runs a downloader (reported)
+    install_exec_score: int = 92   # ...and pipes it to a shell, or opens /dev/tcp, or decodes and runs base64 (blocked)
     # executing from these (attacker-writable) directories is suspicious; paths are only compared, never used
     temp_dirs: List[str] = field(default_factory=lambda: ["/tmp/", "/var/tmp/", "/dev/shm/"])  # noqa: S108
     temp_exec_score: int = 80
@@ -968,7 +983,7 @@ class RuntimeConfig:
         "mysqld", "postgres", "init", "agetty", "udevd", "containerd", "dockerd", "kubelet", "port-authority"])
 
     def __post_init__(self) -> None:
-        for name in ("privesc_score", "injection_score", "masquerade_score"):
+        for name in ("privesc_score", "injection_score", "masquerade_score", "install_score", "install_exec_score"):
             _range(f"runtime.{name}", getattr(self, name), 0, 100)
         for entry in self.allowed:
             if ":" not in entry:
@@ -1025,7 +1040,8 @@ class EbpfConfig:
     sensitive_paths: List[str] = field(default_factory=lambda: [
         "/etc/shadow", "/etc/gshadow", "/etc/sudoers", "/etc/ssh/ssh_host_", "/root/", "/etc/ld.so.preload",
         "/etc/cron", "/var/spool/cron", "/etc/systemd/system/", "/lib/systemd/system/", "/etc/profile.d/",
-        "/var/run/docker.sock", "/run/docker.sock", "/run/containerd/containerd.sock", "/etc/kubernetes/",
+        "/var/run/docker.sock", "/run/docker.sock", "/run/containerd/containerd.sock", "/run/podman/podman.sock",
+        "/run/crio/crio.sock", "/etc/kubernetes/",
         "/var/lib/kubelet/", "/proc/kcore", "/dev/mem", "/boot/", "/etc/pam.d/", "/etc/security/"])
     shellcode_score: int = 95      # code in anonymous memory asked for executable memory
     execmem_score: int = 80        # new executable anonymous memory in a non-JIT service (after learning)
@@ -1614,31 +1630,65 @@ class EdgeConfig:
                 raise ConfigError(f"edge.{name} must be NAME/ID")
 
 
-SHIELD_IDS = ("CVE-2026-52910", "CVE-2026-46300", "CVE-2025-39682", "CVE-2026-136270", "CVE-2026-139281",
-              "CVE-2026-53266", "CVE-2026-143466", "CVE-2026-143204")
+# Shields close classes of attack, not single CVEs (docs/shields.md). The CVE ids the shields were first written
+# for still work as names in disabled / count_only: they mean the class that covers them now.
+SHIELD_IDS = ("kernel-socket-protocols", "setuid-environment", "page-cache-integrity", "socket-programs",
+              "socket-conversion", "socket-roles", "ipv6-header-chains", "kernel-modules")
+SHIELD_ALIASES = {
+    "CVE-2026-145930": "kernel-socket-protocols", "CVE-2026-46300": "kernel-socket-protocols",
+    "CVE-2025-39682": "kernel-socket-protocols", "CVE-2026-136270": "setuid-environment",
+    "CVE-2026-52910": "socket-programs", "CVE-2026-143466": "socket-conversion", "CVE-2026-143204": "socket-roles",
+    "CVE-2026-139281": "ipv6-header-chains", "CVE-2026-53266": "kernel-modules",
+}
+_ENV_NAME = re.compile(r"^[A-Za-z_][A-Za-z0-9_]{0,39}$")
+_MODULE_NAME = re.compile(r"^[a-z0-9_-]{1,56}$")
+
+
+def shield_id(name: Any) -> Optional[str]:
+    """The shield (class) id for a class id or a CVE id it covers, or None."""
+    n = str(name).strip()
+    if n.lower() in SHIELD_IDS:
+        return n.lower()
+    return SHIELD_ALIASES.get(n.upper())
 
 
 @dataclass
 class ShieldsConfig:
-    """Narrow blocks for specific known vulnerabilities (see docs/shields.md). Every one can be turned off,
-    set to count-only, or bypassed for chosen users, services and networks."""
+    """Blocks for whole classes of attack, until (and after) the fixes are installed (see docs/shields.md). Every
+    one can be turned off, set to count-only, or bypassed for chosen users, services and networks."""
     enabled: bool = True
     mode: str = "auto"                # auto: block in enforce mode, count in monitor mode | count | block
-    disabled: List[str] = field(default_factory=list)        # opt out per shield, e.g. ["CVE-2026-139281"]
+    disabled: List[str] = field(default_factory=list)        # opt out per shield, e.g. ["ipv6-header-chains"]
     count_only: List[str] = field(default_factory=list)      # report but never block these
     exempt_users: List[Any] = field(default_factory=list)    # user names or numeric ids the process shields skip
     exempt_cgroups: List[str] = field(default_factory=list)  # cgroup (v2) paths, e.g. "/system.slice/strongswan.service"
     fragment_exempt_networks: List[str] = field(default_factory=list)  # IPv6 prefixes (SRv6, Mobile IPv6 peers)
     modprobe_file: str = "/etc/modprobe.d/port-authority-shields.conf"
+    # setuid-environment: a setuid/setgid program started with one of these variables is killed before it runs.
+    # Each has had (or is the kind of input that had) a bug in glibc or the dynamic loader's secure mode.
+    setuid_env: List[str] = field(default_factory=lambda: [
+        "OUTPUT_CHARSET", "GCONV_PATH", "GLIBC_TUNABLES", "LD_AUDIT", "LOCPATH", "NLSPATH"])
+    # kernel-modules: rarely needed modules that unprivileged users can make the kernel load, and that keep
+    # having bugs. Each is blocked only while it is not loaded, not built in, and no other module needs it.
+    modules: List[str] = field(default_factory=lambda: ["ebt_snat", "tls", "dccp", "sctp", "rds", "tipc", "n_hdlc"])
+    # kernel-socket-protocols: nginx/HAProxy configured for kernel TLS are exempted (their own service cgroup only)
+    ktls_auto_exempt: bool = True
+    # page-cache-integrity: how often setuid programs and account/sudo/PAM files are compared with their
+    # recorded content ("0": only when a setuid program starts)
+    page_cache_interval: Any = "1m"
 
     def __post_init__(self) -> None:
         if self.mode not in ("auto", "count", "block"):
             raise ConfigError("shields.mode must be auto, count or block")
         for name in ("disabled", "count_only"):
-            cleaned = [str(x).upper() for x in getattr(self, name)]
-            bad = sorted(set(cleaned) - set(SHIELD_IDS))
-            if bad:
-                raise ConfigError(f"shields.{name}: unknown shield {', '.join(bad)} (known: {', '.join(SHIELD_IDS)})")
+            cleaned: List[str] = []
+            for x in getattr(self, name):
+                sid = shield_id(x)
+                if sid is None:
+                    raise ConfigError(f"shields.{name}: unknown shield {str(x)[:60]} (known: {', '.join(SHIELD_IDS)}, "
+                                      f"or a CVE one of them covers: {', '.join(SHIELD_ALIASES)})")
+                if sid not in cleaned:
+                    cleaned.append(sid)
             setattr(self, name, cleaned)
         for u in self.exempt_users:
             if not isinstance(u, (int, str)) or isinstance(u, bool) or (isinstance(u, int) and u < 0):
@@ -1658,6 +1708,41 @@ class ShieldsConfig:
         self.fragment_exempt_networks = nets
         if not self.modprobe_file.startswith("/"):
             raise ConfigError("shields.modprobe_file must be an absolute path")
+        if len(self.setuid_env) > 64 or any(not isinstance(v, str) or not _ENV_NAME.match(v) for v in self.setuid_env):
+            raise ConfigError("shields.setuid_env: at most 64 environment variable names of up to 40 characters")
+        if len(self.modules) > 64 or any(not isinstance(m, str) or not _MODULE_NAME.match(m) for m in self.modules):
+            raise ConfigError("shields.modules: at most 64 kernel module names (letters, digits, _ and -)")
+        self.modules = [m.replace("-", "_") for m in self.modules]
+        self.page_cache_interval = parse_duration(self.page_cache_interval)
+        if self.page_cache_interval and not 10 <= self.page_cache_interval <= 86400:
+            raise ConfigError("shields.page_cache_interval must be 0 or between 10s and 24h")
+
+
+@dataclass
+class ContainersConfig:
+    """Containers started with the power to take over the host (docs/containers.md).
+
+    Whoever can talk to the container runtime's API socket is root on the host: they can start a container
+    that is privileged, shares the host's process namespace or mounts the host's root filesystem. CI jobs
+    with the Docker socket mounted (GitRoot), web apps with it mounted, and leaked socket access all end there.
+    Such containers are learned per image while learning; afterwards an unseen one is reported and, in enforce
+    mode, paused (docker unpause undoes it)."""
+    enabled: bool = True
+    sockets: List[str] = field(default_factory=lambda: ["/var/run/docker.sock", "/run/docker.sock",
+                                                        "/run/podman/podman.sock"])
+    action: str = "block"          # block: pause the container (enforce mode only) | alert
+    block_score: int = 90
+    learn_period: Any = "24h"
+    # image names (no tag) that may do this, e.g. "portainer/portainer-ce"
+    allowed_images: List[str] = field(default_factory=list)
+
+    def __post_init__(self) -> None:
+        if self.action not in ("block", "alert"):
+            raise ConfigError("containers.action must be block or alert")
+        _range("containers.block_score", self.block_score, 1, 100)
+        self.learn_period = parse_duration(self.learn_period)
+        if any(not str(p).startswith("/") for p in self.sockets):
+            raise ConfigError("containers.sockets must be absolute paths")
 
 
 @dataclass
@@ -1925,6 +2010,7 @@ class Config:
     scenarios: Any = field(default_factory=dict)
     edge: Any = field(default_factory=dict)
     shields: Any = field(default_factory=dict)
+    containers: Any = field(default_factory=dict)
     automode: Any = field(default_factory=dict)
     updates: Any = field(default_factory=dict)
     dos: Any = field(default_factory=dict)
@@ -1948,7 +2034,8 @@ class Config:
             "kubernetes": KubernetesConfig, "memory": MemoryConfig,
             "ebpf": EbpfConfig, "proxy": ProxyConfig, "crs": CrsConfig, "fim": FimConfig, "malware": MalwareConfig,
             "compliance": ComplianceConfig, "api": ApiConfig, "scenarios": ScenariosConfig, "edge": EdgeConfig,
-            "shields": ShieldsConfig, "automode": AutomodeConfig, "updates": UpdatesConfig, "dos": DosConfig,
+            "shields": ShieldsConfig, "containers": ContainersConfig, "automode": AutomodeConfig,
+            "updates": UpdatesConfig, "dos": DosConfig,
     "crowdsec": CrowdSecConfig, "autonomy": AutonomyConfig, "hotpatch": HotpatchConfig,
         }
         for name, cls in sections.items():

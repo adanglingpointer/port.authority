@@ -5,6 +5,46 @@ All notable changes to this project are documented here. The format follows
 
 ## [Unreleased]
 
+### Changed
+- **Shields block classes of attack instead of single CVEs.** Each shield now refuses what a whole family of bugs
+  needs, so the next bug of the same kind is covered before anyone writes a shield for it. The eight shields are
+  `kernel-socket-protocols`, `setuid-environment`, `page-cache-integrity`, `socket-programs`, `socket-conversion`,
+  `socket-roles`, `ipv6-header-chains` and `kernel-modules`. `port-authority shields --explain` lists the CVEs each
+  one covers and why it should catch the next one. The 0.2.x CVE ids still work in `[shields] disabled` and
+  `count_only` and mean the class that covers them. Shield events, the `pa_shield_hits` metric and the agent
+  protocol use the new names. docs/shields.md
+- `kernel-socket-protocols` (was the ESP-in-TCP and kernel-TLS receive shields): refuses every `TCP_ULP` and every
+  `SOL_TLS` option to processes that are not root on the host. This stops Dirty Wrap (CVE-2026-145930), which the
+  receive-only shield did not. nginx and HAProxy configured for kernel TLS are exempted by their own service cgroup.
+- `setuid-environment` (was the `OUTPUT_CHARSET` shield): kills a setuid program started with any of
+  `OUTPUT_CHARSET`, `GCONV_PATH`, `GLIBC_TUNABLES`, `LD_AUDIT`, `LOCPATH`, `NLSPATH` (`[shields] setuid_env`),
+  which also covers Looney Tunables and PwnKit-style attacks.
+- `kernel-modules` (was the `ebt_snat` shield): blocks a list of rarely used, often exploited modules (`ebt_snat`,
+  `tls`, `dccp`, `sctp`, `rds`, `tipc`, `n_hdlc`; `[shields] modules`) while they are not loaded, not built in and
+  not needed by another module.
+- `ipv6-header-chains` (was the IPv6 fragment shield) also drops type 0 Routing Headers.
+- The runtime monitor no longer takes coding agents (Claude Code, Codex, Gemini CLI and others, also when they run
+  as `node`) or package managers for network services, so their shells are not "post-exploitation"
+  (`[runtime] agent_processes`, `package_managers`).
+
+### Added
+- `page-cache-integrity` shield: when a setuid program starts, and every minute, setuid programs and the account,
+  sudo, PAM, cron and SSH files are compared with their recorded content. A file that reads differently while
+  nothing about it changed on disk (Dirty Pipe, Dirty COW, Dirty Wrap) is reported at 95; in block mode the
+  poisoned copy is dropped from the page cache and the setuid program that was just started is killed.
+- Container guard (`[containers]`): containers started privileged, with host paths or the runtime socket mounted,
+  host namespaces or dangerous capabilities are scored, learned per image for 24 hours, then reported and paused in
+  enforce mode (GitRoot: a CI job taking over its runner through the Docker socket). docs/containers.md
+- The eBPF agent reports a watched service connecting to a container runtime socket (Docker, containerd, Podman,
+  CRI-O). These paths were on `ebpf.sensitive_paths` before, but a `connect()` was never reported.
+- Runtime monitor: a package install script (npm, pip, cargo, gem, composer...) that starts a downloader is
+  reported (85), and one that pipes downloaded or encoded code into a shell or opens `/dev/tcp` is blocked (92)
+  (Skill Rotsquatting, typosquatting, re-registered abandoned package names).
+- `kernel-socket-protocols` shows whether the running kernel has the Dirty Wrap fix.
+
+### Fixed
+- The live shield test expected a kill on kernels that already refuse a socket role change themselves.
+
 ## [0.2.1] - 2026-12-28
 
 ### Fixed

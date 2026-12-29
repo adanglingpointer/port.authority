@@ -45,7 +45,7 @@ var eventNames = map[uint32]string{
 }
 
 // shieldIDs maps shield names (as used by the daemon) to the ids in bpf/pa.bpf.c.
-var shieldIDs = map[string]uint32{"reuseport": 1, "espintcp": 2, "ktls_rx": 3, "charset": 4, "addrform": 5, "tcp_role": 6}
+var shieldIDs = map[string]uint32{"socket_programs": 1, "kernel_ulp": 2, "setuid_env": 4, "socket_conversion": 5, "socket_roles": 6}
 
 func shieldName(id uint32) string {
 	for n, i := range shieldIDs {
@@ -511,6 +511,10 @@ func (a *agent) describe(ev *paEvent) map[string]any {
 	case 8:
 		m["shield"], m["blocked"], m["unchecked"], m["userns_level"] = shieldName(ev.Flags), ev.Prot == 1, ev.Prot == 2, ev.Target
 	case 5:
+		if ev.Family == 1 { // AF_UNIX: the socket's path
+			m["unix"] = cstr(ev.Path[:])
+			break
+		}
 		var ip net.IP
 		if ev.Family == 2 {
 			ip = net.IP(ev.Daddr[:4])
@@ -530,6 +534,7 @@ type command struct {
 	Modes   map[string]uint32 `json:"modes"`   // shields: name -> 0 off, 1 count, 2 block
 	Uids    []uint32          `json:"uids"`    // shields: exempt real user ids
 	Cgroups []uint64          `json:"cgroups"` // shields: exempt cgroup (v2) ids
+	Env     []uint32          `json:"env"`     // shields: FNV-1a of variable names that kill a setuid program
 	// sites: real uid -> site id, folder prefixes -> owning site (0 = shared), allowed (own, other) pairs
 	SiteUids map[string]uint32 `json:"site_uids"`
 	Roots    []siteRoot        `json:"roots"`
@@ -636,6 +641,14 @@ func (a *agent) setShields(c command) error {
 	}
 	if err := replaceKeys(a.coll.Maps["shield_uids"], c.Uids); err != nil {
 		return err
+	}
+	if c.Env != nil {
+		if len(c.Env) > 64 {
+			return fmt.Errorf("at most 64 setuid environment names, got %d", len(c.Env))
+		}
+		if err := replaceKeys(a.coll.Maps["shield_env"], c.Env); err != nil {
+			return err
+		}
 	}
 	return replaceKeys(a.coll.Maps["shield_cgroups"], c.Cgroups)
 }

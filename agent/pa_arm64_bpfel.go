@@ -134,6 +134,7 @@ type paMapSpecs struct {
 	Prefixes      *ebpf.MapSpec `ebpf:"prefixes"`
 	Scratch       *ebpf.MapSpec `ebpf:"scratch"`
 	ShieldCgroups *ebpf.MapSpec `ebpf:"shield_cgroups"`
+	ShieldEnv     *ebpf.MapSpec `ebpf:"shield_env"`
 	ShieldModes   *ebpf.MapSpec `ebpf:"shield_modes"`
 	ShieldRole    *ebpf.MapSpec `ebpf:"shield_role"`
 	ShieldSpill   *ebpf.MapSpec `ebpf:"shield_spill"`
@@ -171,6 +172,7 @@ type paMaps struct {
 	Prefixes      *ebpf.Map `ebpf:"prefixes"`
 	Scratch       *ebpf.Map `ebpf:"scratch"`
 	ShieldCgroups *ebpf.Map `ebpf:"shield_cgroups"`
+	ShieldEnv     *ebpf.Map `ebpf:"shield_env"`
 	ShieldModes   *ebpf.Map `ebpf:"shield_modes"`
 	ShieldRole    *ebpf.Map `ebpf:"shield_role"`
 	ShieldSpill   *ebpf.Map `ebpf:"shield_spill"`
@@ -191,6 +193,7 @@ func (m *paMaps) Close() error {
 		m.Prefixes,
 		m.Scratch,
 		m.ShieldCgroups,
+		m.ShieldEnv,
 		m.ShieldModes,
 		m.ShieldRole,
 		m.ShieldSpill,

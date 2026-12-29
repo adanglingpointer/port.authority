@@ -56,6 +56,14 @@ for line in sys.stdin:
             m = mmap.mmap(-1, 4096, prot=mmap.PROT_READ | mmap.PROT_WRITE | mmap.PROT_EXEC)
         elif step == "shadow":
             open("/etc/shadow").read(1)
+        elif step == "unix":
+            for path in ("/tmp/pa-live-docker.sock", "/tmp/pa-live-other.sock"):
+                u = socket.socket(socket.AF_UNIX); u.settimeout(0.5)
+                try:
+                    u.connect(path)
+                except OSError:
+                    pass
+                u.close()
         elif step == "connect":
             s = socket.socket(); s.settimeout(0.5)
             try:
@@ -107,7 +115,7 @@ def main() -> int:
         agent.stdin.write(json.dumps(c) + "\n")
         agent.stdin.flush()
 
-    cmd({"op": "prefixes", "list": ["/etc/shadow", "/root/"]})
+    cmd({"op": "prefixes", "list": ["/etc/shadow", "/root/", "/tmp/pa-live-docker.sock"]})
     cmd({"op": "debuggers", "list": ["gdb"]})
     victim = subprocess.Popen([sys.executable, "-c", VICTIM], stdin=subprocess.PIPE, stdout=subprocess.PIPE, text=True,
                               bufsize=1)
@@ -150,6 +158,10 @@ def main() -> int:
     step("connect")
     ev = expect("connect", port=4444)
     check("outbound connection", ev is not None and ev.get("addr") == "192.0.2.1")
+    step("unix")
+    ev = expect("connect", unix="/tmp/pa-live-docker.sock")
+    check("service connecting to a listed Unix socket (container runtime API)", ev is not None)
+    check("... and not to an unlisted one", expect("connect", timeout=1.0, unix="/tmp/pa-live-other.sock") is None)
     maps = open(f"/proc/{victim.pid}/maps").readline().split("-")[0]
     out = subprocess.run([sys.executable, "-c", INJECTOR, str(victim.pid), maps], capture_output=True, text=True).stdout
     check("process_vm_readv into the service", expect("memaccess", target=victim.pid) is not None, out.strip())

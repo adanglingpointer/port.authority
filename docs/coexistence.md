@@ -11,8 +11,8 @@ done twice and where one tool can undo another.
 | **fail2ban** | Both ban SSH brute force: two bans, two alerts. fail2ban's bans ignore port.authority's allow list. | Keep one: disable the sshd jail, or remove `sshd` from `[sensors.authlog] services`. |
 | **Suricata (IDS)** | No conflict. | `[suricata]` rule import is only useful where Suricata is not inspecting the traffic itself. |
 | **Suricata (IPS, NFQUEUE)** | Two programs on one queue number means one receives the other's packets. | Handled: at start port.authority moves its queues to free numbers and says so (`port-authority status`). Set `firewall.queue_num` yourself to silence the warning. |
-| **Falco** | No conflict; both read with eBPF. Falco may report port.authority loading BPF programs or writing `/etc/modprobe.d` (CVE shields). | Expected; add Falco exceptions for the `port-authority` and `pa-ebpf` processes if they are noisy. |
-| **Tetragon / Shirudo** | Both can kill processes from eBPF; whichever matches first acts. | If both cover the same CVE, keep the narrower rule and set the other to count only (`[shields] count_only`). |
+| **Falco** | No conflict; both read with eBPF. Falco may report port.authority loading BPF programs or writing `/etc/modprobe.d` (shields). | Expected; add Falco exceptions for the `port-authority` and `pa-ebpf` processes if they are noisy. |
+| **Tetragon / Shirudo** | Both can kill processes from eBPF; whichever matches first acts. | If both cover the same attack, keep the narrower rule and set the other to count only (`[shields] count_only`). |
 | **Wazuh / OSSEC** | Wazuh FIM (syscheck) and `[fim]` watch the same files. | Keep one, or `[fim] realtime = false`. To see port.authority alerts in Wazuh, use `packaging/wazuh/`. |
 | **ClamAV** | `[malware]` uses clamd when present; scheduled `clamscan` runs read the same files again. | Schedule them apart, or let one do it. |
 | **ufw / firewalld / Docker** | Separate tables; all run. A drop anywhere wins; an accept in one table does not override a drop in another. | Nothing to do. |

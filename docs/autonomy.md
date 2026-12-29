@@ -11,7 +11,7 @@ level = "manual"     # manual | assisted | autonomous | full
 |---|---|
 | `manual` | Nothing new. The AI proposes; you decide. Switches you set yourself (`llm.auto_block`, `patches.auto_approve`, `[automode] emergency`) still work. |
 | `assisted` | 1. **Short corroborated bans.** The LLM calls an event malicious with at least `llm.auto_block_confidence` *and* a signature or the built-in model (p ≥ 0.5) flagged it too: the source is banned for `llm_ban_duration` (1h). Only in enforce or selective mode. The LLM alone never bans. <br>2. **Shadow, then promote.** An LLM-written virtual patch that passed validation runs in shadow (counts matches, blocks nothing) for `patch_soak` (24h). It is promoted if it passes validation again against a fresh benign corpus (your validation logs, false positives, the seed set) and matched at most `patch_max_shadow_hits` (50) requests. Otherwise it is *held* and you are asked. <br>3. **Guarded retraining** when `[active_learning] enabled`: a retrained model is promoted only if it is not worse on any hold-out set; the previous model is kept for undo. |
-| `autonomous` | `assisted`, plus <br>4. **Monitor to selective** once `port-authority readiness` says "ready". Selective mode blocks only exact exploit signatures, the CVE shields and your deny list. <br>5. **Emergency enforce** on critical incidents, as `[automode] emergency`. |
+| `autonomous` | `assisted`, plus <br>4. **Monitor to selective** once `port-authority readiness` says "ready". Selective mode blocks only exact exploit signatures, the shields and your deny list. <br>5. **Emergency enforce** on critical incidents, as `[automode] emergency`. |
 | `full` | `autonomous`, plus <br>6. **Selective to enforce.** After `enforce_after` (7 days) in selective mode, if `port-authority readiness` says "ready" and you reversed none of its actions within `breaker_window`, it switches to full enforce mode. A **probation** of `enforce_probation` (48h) follows: if you mark any event it blocked in that time as a false positive (`port-authority mark <id> fp`), it goes back to selective at once, counts that towards the breaker, and does not try enforce again until `port-authority autonomy resume`. <br>7. **Hot patches of its own** (needs `[hotpatch] enabled`). It asks the LLM for a draft when the CVE scan finds a known-exploited CVE in an installed package, counts the calls of the drafted method in the running programs for `hotpatch_soak` (24h) without changing anything else, and switches the method off only in processes it watched never calling it. See [Patches of its own](#patches-of-its-own). |
 
 ## Guardrails
@@ -34,7 +34,7 @@ level = "manual"     # manual | assisted | autonomous | full
 - Below `full`: observe, apply or approve hot patches (docs/hotpatch.md); LLM drafts wait in check mode for
   an admin. At `full` it handles only drafts it made itself, never one an admin asked for, and never switches a
   method off in a process it has not watched (see below).
-- Write kernel rules. CVE shields are fixed programs written and reviewed by people; the AI only writes
+- Write kernel rules. Shields are fixed programs written and reviewed by people; the AI only writes
   regex virtual patches, which go through static checks, a ReDoS sandbox, benign-traffic validation and
   a shadow period.
 - Allowlist, unban or exempt anything.

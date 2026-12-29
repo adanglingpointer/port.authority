@@ -30,14 +30,17 @@
 | Web shells and dropped malware | Malware scanning (heuristics, YARA, ClamAV, VirusTotal hashes), quarantine |
 | Brute force against applications whose failures are only in their own logs | Scenario packs (WordPress, mail, databases, FTP, VPN, CI and admin tools) |
 | Attackers hitting other servers behind the same CDN/WAF | Edge push of bans to Cloudflare / AWS WAF |
-| Local privilege escalation through specific known kernel/glibc bugs, before the fix is installed | CVE shields: refuse the one operation each known attack needs (they do not fix the bug; other routes may exist) |
+| Local privilege escalation through kernel/glibc bugs, known ones and their unknown relatives, before the fix is installed | Shields by attack class: refuse what a whole family of bugs needs (kernel socket protocols for non-root users, dangerous variables in setuid programs, rarely used kernel modules...) and catch page-cache tampering of setuid programs and account files (Dirty Pipe, Dirty Wrap and the next one), dropping the poisoned copy (they do not fix the bug; other routes may exist) |
+| A container started with the power to take over the host (CI jobs or apps with the Docker socket mounted: GitRoot) | Container guard: privileged containers, host mounts and host namespaces scored at start, learned per image, paused in enforce mode; services connecting to the runtime socket reported (eBPF) |
+| Dependencies that install-time scripts turn into malware (typosquatting, abandoned names re-registered: Skill Rotsquatting) | Runtime monitor: an install script that downloads code is reported, one that pipes it into a shell is blocked; coding agents are not mistaken for network services |
 | A compromised container doing things its workload never should | PortAuthorityPolicy exec deny/allow, egress allowlists, memory blocking |
 
 ## What it does not help with
 
 - **Credential-based attacks** with valid passwords or stolen tokens, which look like normal logins
 - **Business-logic and authorization flaws** (IDOR, privilege escalation inside the app)
-- **Supply-chain compromise** and malicious updates
+- **Supply-chain compromise** and malicious updates, beyond install scripts that fetch and run code: a malicious
+  package whose code only runs when your program imports it looks like your program
 - **Encrypted protocols other than HTTP-with-logs** (SSH, TLS to non-web services, VPNs): only metadata and behavior are visible
 - **Attacks from allowlisted sources**, which bypass inspection by design
 - **Volumetric DDoS**: upstream filtering is needed
