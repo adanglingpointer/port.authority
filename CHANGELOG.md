@@ -5,6 +5,8 @@ All notable changes to this project are documented here. The format follows
 
 ## [Unreleased]
 
+## [0.3.0] - 2026-12-29
+
 ### Changed
 - **Shields block classes of attack instead of single CVEs.** Each shield now refuses what a whole family of bugs
   needs, so the next bug of the same kind is covered before anyone writes a shield for it. The eight shields are
