@@ -37,7 +37,7 @@ import (
 	"github.com/cilium/ebpf/rlimit"
 )
 
-var version = "0.2.1"
+var version = "0.3.0"
 
 var eventNames = map[uint32]string{
 	1: "execmem", 2: "memaccess", 3: "creds", 4: "file", 5: "connect", 6: "blocked_execmem", 7: "blocked_inject",
