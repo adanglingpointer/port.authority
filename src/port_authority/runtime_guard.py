@@ -45,11 +45,12 @@ MOTD_PATH = "/run/motd.d/port-authority"
 _SHELLS = {"sh", "bash", "dash", "zsh", "ksh", "ash", "busybox", "fish"}
 _KINDS = (("post-exploitation", "exec"), ("privilege escalation", "privesc"), ("program executed from memory", "memory"),
           ("user process disguised", "masquerade"), ("process renamed itself", "masquerade"),
-          ("process injection", "injection"), ("program executed from a temporary", "temp"))
+          ("process injection", "injection"), ("program executed from a temporary", "temp"),
+          ("supply-chain", "supply"))
 
 
 # keys of these kinds are never learned as normal (see RuntimeGuard.handle)
-_NEVER_LEARNED = {"privesc", "memory", "injection", "masquerade", "temp", "other"}
+_NEVER_LEARNED = {"privesc", "memory", "injection", "masquerade", "temp", "supply", "other"}
 
 
 def kind_of(reason: str) -> str:

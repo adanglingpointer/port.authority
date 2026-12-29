@@ -43,6 +43,7 @@ import fnmatch
 import logging
 import os
 import pwd
+import re
 import socket
 import stat
 import struct
@@ -175,6 +176,9 @@ class ProcConnector:
         self.sock.close()
 
 
+_SHELL_NAMES = {"sh", "bash", "dash", "zsh", "ksh", "ash", "busybox"}
+
+
 class RuntimeMonitor:
     def __init__(self, cfg: RuntimeConfig, report: Callable[[ProcInfo, ProcInfo, int, str], None],
                  proc_root: str = "/proc") -> None:
@@ -211,8 +215,72 @@ class RuntimeMonitor:
         return self._match(name, self.cfg.allowed_memfd)
 
     def is_service(self, proc: ProcInfo) -> bool:
+        if self.is_agent(proc) or self.package_manager(proc):
+            return False  # a coding agent or `npm install` running as node is not a network service
         names = {proc.comm, os.path.basename(proc.exe)} - {""}
         return any(self._match(n, self.cfg.service_processes) for n in names) or proc.uid in self._service_uids
+
+    @staticmethod
+    def _arg_names(proc: ProcInfo) -> set:
+        """Process name, program, and the names and path parts of its first arguments."""
+        names = {proc.comm.split(" ", 1)[0] if proc.comm else "", os.path.basename(proc.exe)}
+        argv = proc.cmdline.split()[:4]
+        if len(argv) > 2 and argv[1] == "-m":  # python3 -m pip install
+            names.add(argv[2])
+        for a in argv[:3]:
+            if a.startswith("-"):
+                continue
+            parts = a.split("/")
+            names.update(parts[-4:])
+        return names - {""}
+
+    def is_agent(self, proc: ProcInfo) -> bool:
+        pats = getattr(self.cfg, "agent_processes", None) or []
+        return bool(pats) and any(self._match(n, pats) for n in self._arg_names(proc))
+
+    def package_manager(self, proc: ProcInfo) -> Optional[str]:
+        pats = getattr(self.cfg, "package_managers", None) or []
+        for n in sorted(self._arg_names(proc)):
+            if pats and self._match(n, pats):
+                return n
+        return None
+
+    def _install_ancestor(self, parent: Optional[ProcInfo]) -> Optional[ProcInfo]:
+        """The package manager this process descends from (its install script), if any."""
+        seen: set = set()
+        proc = parent
+        for _ in range(10):
+            if proc is None or proc.pid in seen:
+                return None
+            seen.add(proc.pid)
+            if self.package_manager(proc):
+                return proc
+            if proc.ppid <= 1:
+                return None
+            proc = self._cache.get(proc.ppid) or read_proc(proc.ppid, self.proc_root)
+        return None
+
+    _PIPE_EXEC = re.compile(r"\|\s*(?:sudo\s+)?(?:ba|da|z|k|a)?sh\b|/dev/(?:tcp|udp)/|base64\s+(?:-d|--decode)|"
+                            r"\b(?:curl|wget)\b[^;&]*\|\s*(?:python\d*|perl|node|ruby)\b")
+
+    def _install_script(self, child: ProcInfo, parent: Optional[ProcInfo]) -> Optional[Tuple[int, str]]:
+        cfg = self.cfg
+        name = os.path.basename(child.exe) or child.comm
+        downloader = self._match(name, getattr(cfg, "install_downloaders", []))
+        shell_pipe = name in _SHELL_NAMES and bool(self._PIPE_EXEC.search(child.cmdline))
+        if not (downloader or shell_pipe):
+            return None
+        pm = self._install_ancestor(parent)
+        if pm is None:
+            return None
+        what = self.package_manager(pm) or pm.comm
+        if shell_pipe and cfg.install_exec_score:
+            return cfg.install_exec_score, (f"supply-chain: an install script run by {what} ({pm.describe()}) runs "
+                                            f"downloaded or encoded code: {child.cmdline[:200]}")
+        if downloader and cfg.install_score:
+            return cfg.install_score, (f"supply-chain: an install script run by {what} ({pm.describe()}) started "
+                                       f"{child.exe or name} ({child.cmdline[:200]})")
+        return None
 
     def classify(self, child: ProcInfo, parent: Optional[ProcInfo]) -> Optional[Tuple[int, str]]:
         child_name = os.path.basename(child.exe) or child.comm
@@ -220,6 +288,9 @@ class RuntimeMonitor:
             return None
         if child.exe.startswith("/memfd:") or child.exe.endswith(" (deleted)"):
             return 90, f"program executed from memory or a deleted file ({child.exe})"
+        verdict = self._install_script(child, parent)
+        if verdict is not None:
+            return verdict
         if parent is not None and self.is_service(parent) and self._match(child_name, self.cfg.suspicious_children) \
                 and not self._launched_job(parent):
             for rule in self.cfg.allowed:

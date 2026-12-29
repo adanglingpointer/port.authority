@@ -441,10 +441,15 @@ def render_shields(r: dict) -> str:
         if s["where"] == "modprobe" or s["state"] in ("off", "unavailable", "not running"):
             hits = "-"
         rows.append([s["id"], s["name"], s["mode"], s["state"], hits, s["kernel"].split(" (")[0]])
-    out.append(_table(rows, ["SHIELD", "PROTECTS AGAINST", "MODE", "STATE", "HITS", "KERNEL"]))
+    out.append(_table(rows, ["SHIELD", "ATTACK CLASS", "MODE", "STATE", "HITS", "KERNEL"]))
     for s in r["shields"]:
         if s["detail"]:
             out.append(f"  {s['id']}: {s['detail']}")
+        for m in s.get("modules") or []:
+            if m["state"] not in ("active",):
+                out.append(f"    {m['module']}: {m['state']}" + (f" ({m['detail']})" if m["detail"] else ""))
+    if r.get("ktls_exempt"):
+        out.append("  kernel TLS allowed for: " + ", ".join(f"{k['service']} ({k['cgroup']})" for k in r["ktls_exempt"]))
     exempt = [f"users {', '.join(str(u) for u in r['exempt_users'])}" if r["exempt_users"] else "",
               f"cgroups {', '.join(r['exempt_cgroups'])}" if r["exempt_cgroups"] else "",
               f"IPv6 networks {', '.join(r['fragment_exempt_networks'])}" if r["fragment_exempt_networks"] else ""]
@@ -565,6 +570,8 @@ def render_shields_explain(r: dict) -> str:
     out = []
     for s in r["shields"]:
         out += [f"{s['id']}  {s['name']}  [{s['mode']}, {s['state']}]", f"    refuses:   {s['refuses']}",
+                f"    covers:    {', '.join(s.get('covers') or [])}",
+                f"    why:       {s.get('future') or ''}",
                 f"    can break: {s['can_break']}", f"    kernel:    {s['kernel']}",
                 f"    opt out:   [shields] disabled = [\"{s['id']}\"]   or   count_only = [\"{s['id']}\"]", ""]
     out.append("Exempt a user or service from the process shields with exempt_users / exempt_cgroups, and IPv6 peers "

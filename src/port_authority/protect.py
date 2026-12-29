@@ -38,6 +38,7 @@ class ProtectMixin(DaemonBase):
         self.proxy = self.fim = self.malware = self.api_guard = None
         self.scenarios = self.edge = self.k8s_policies = None
         self._shield_agent = None
+        self.containers: Any = None
         self.last_assessment = None
         self._assess_lock = threading.Lock()
         self.commands.update({
@@ -215,6 +216,11 @@ class ProtectMixin(DaemonBase):
             if cfg.compliance.assessment:
                 threading.Thread(target=self._assessment_loop, daemon=True, name="pa-sca").start()
             self._ensure_shields()
+            if cfg.containers.enabled:
+                from .containers import ContainerWatch
+                self.containers = ContainerWatch(lambda: self.cfg.containers, self.mode, self._report_container,
+                                                 state_dir=state)
+                self.containers.start()
         if self.governor is not None:
             self.governor.start()
         if self.updates is not None and self.enable_network:
@@ -242,7 +248,8 @@ class ProtectMixin(DaemonBase):
 
     def _stop_protect(self) -> None:
         for c in (self.proxy, self.fim, self.malware, self.scenarios, self.edge, self.k8s_policies, self.shields,
-                  self._shield_agent, self.governor, self.updates, self.dos, self.crowdsec, self.autonomy, self.hotpatch):
+                  self._shield_agent, self.containers, self.governor, self.updates, self.dos, self.crowdsec, self.autonomy,
+                  self.hotpatch):
             if c is not None:
                 try:
                     c.stop()
@@ -320,7 +327,7 @@ class ProtectMixin(DaemonBase):
                 "next_steps": steps,
                 "caveat": "measured only on events that were flagged and that you reviewed, not on all traffic"}
 
-    # ------------------------------------------------------------------ CVE shields
+    # ------------------------------------------------------------------ shields
     def _ensure_shields(self) -> None:
         """Start the shield manager (once), or bring a running one in line with the configuration."""
         if self.shields is not None:
@@ -338,7 +345,14 @@ class ProtectMixin(DaemonBase):
                                                         lambda: self.cfg.memory, lambda *a: None, shields_only=True)
         self.shields = ShieldManager(lambda: self.cfg.shields, self.mode, self._report_shield, agent=agent,
                                      firewall_stats=(lambda: self.firewall.stats()) if self.firewall is not None
-                                     else None)
+                                     else None,
+                                     fim_baseline=lambda: self.fim.baseline if self.fim is not None else None)
+        if self.runtime_monitor is not None:
+            # page-cache-integrity judges setuid programs as they start
+            self.runtime_monitor.exec_hooks.append(self.shields.on_exec)
+        elif self.shields.mode_of("page-cache-integrity") != "off":
+            self.warnings.append("shields: page-cache-integrity checks setuid programs as they start only with "
+                                 "[runtime] enabled = true; without it, only every page_cache_interval")
         if self._shield_agent is not None:
             self._shield_agent.start()
         elif agent is not None and agent.ready:
@@ -440,11 +454,15 @@ class ProtectMixin(DaemonBase):
         self.pipeline.report(self._local_obs("shield", process), score, reasons, excerpt=excerpt, alert_kind="shield",
                              escalate=False, enforce_actions=False)
 
+    def _report_container(self, score: int, reasons: List[str], excerpt: str, name: Optional[str]) -> None:
+        self.pipeline.report(self._local_obs("containers", name), score, reasons, excerpt=excerpt, alert_kind="runtime",
+                             escalate=False, enforce_actions=False)
+
     def cmd_shields_status(self, args: dict, ident: Identity) -> dict:
         if self.shields is not None:
             return self.shields.status()
         from .shields import ShieldManager
-        st = ShieldManager(lambda: self.cfg.shields, self.mode, lambda *a: None).status()
+        st = ShieldManager(lambda: self.cfg.shields, self.mode, lambda *a: None, page_cache=False).status()
         if self.cfg.shields.enabled:
             for row in st["shields"]:
                 if row["mode"] != "off":
@@ -664,6 +682,8 @@ class ProtectMixin(DaemonBase):
             "edge": self.edge.status() if self.edge else {"enabled": False},
             "k8s_policies": self.k8s_policies.status() if self.k8s_policies else {"enabled": False},
             "shields": self._shield_summary(),
+            "containers": ({k: v for k, v in self.containers.status().items() if k != "recent"}
+                           if self.containers is not None else {"enabled": False}),
             "dos": self._dos_summary(),
             "hotpatch": ({"applied": sum(1 for r in self.hotpatch.status()["processes"] if r["state"] == "applied"),
                           "errors": sum(1 for r in self.hotpatch.status()["processes"] if r["state"] == "error")}
@@ -705,7 +725,7 @@ class ProtectMixin(DaemonBase):
         if self.shields is not None:
             for cve, h in self.shields.hits.items():
                 for outcome, n in h.items():
-                    g.append(("pa_shield_hits", "Operations matched by a CVE shield since start",
+                    g.append(("pa_shield_hits", "Operations matched by a shield since start",
                               {"shield": cve, "outcome": outcome}, n, "counter"))
         if self.proxy is not None:
             for k, v in self.proxy.stats.items():

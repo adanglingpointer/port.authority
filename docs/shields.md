@@ -1,27 +1,32 @@
-# CVE shields
+# Shields
 
-A shield is a narrow block for one specific, known vulnerability, for the time until you install the
-fix. It refuses the single operation an attack on that vulnerability needs and leaves everything next
-to it alone.
+A shield blocks a whole **class** of attack. It refuses (or watches for) what every bug of one family needs,
+chosen so that ordinary software does not need it. The CVEs listed for each shield are known members of the
+class. They are examples, not the reason the shield exists.
 
-**A shield does not fix the bug.** Only the kernel or glibc update does. A shield closes the known
-route to the bug; other routes may exist. Patch, then turn the shield off if you like.
+Until 0.2.1 each shield was written for one CVE and refused the one operation that exploit needed. The next bug
+in the same code then needed a new shield. Dirty Wrap (CVE-2026-145930) showed the problem: it is the third
+page-cache write through a kernel socket protocol in a year, and the shield for the previous one did not stop it.
+
+**A shield does not fix a bug.** Only the kernel or glibc update does. A shield closes the routes that the
+known bugs of its class, and probably the next ones, take. Patch anyway.
 
 ```sh
 port-authority shields             # what is active on this host, and hits
-port-authority shields --explain   # what each one refuses, what it can break, how to opt out
+port-authority shields --explain   # what each one refuses, what it covers, why it should catch the next bug,
+                                   # what it can break, how to opt out
 ```
 
-| Shield | Refuses | Can break | Enforced by |
-|---|---|---|---|
-| CVE-2026-52910 (reuseport) | replacing or detaching a classic-BPF `SO_REUSEPORT` program while one is attached | software that swaps such a program at runtime; a first attach, and eBPF programs, still work | pa-ebpf |
-| CVE-2026-46300 (Fragnesia) | switching a TCP socket to ESP-in-TCP from inside a user namespace | an IPsec daemon using TCP encapsulation inside a rootless container; IPsec on the host is untouched | pa-ebpf |
-| CVE-2025-39682 (kernel TLS) | kernel-TLS *receive* offload for non-root processes | nothing functionally: TLS libraries fall back to their own decryption (slower); transmit offload keeps working | pa-ebpf |
-| CVE-2026-136270 (glibc) | a setuid/setgid program started with `OUTPUT_CHARSET` in its environment: it is killed before it runs | users who export `OUTPUT_CHARSET` and run `sudo`, `su`, `passwd`… see "Killed" | pa-ebpf |
-| CVE-2026-139281 (IPv6 firewall bypass) | IPv6 fragments that carry an extension header before the Fragment header | fragmented traffic using routing or options headers (SRv6, Mobile IPv6, RPL); ordinary fragmentation is untouched | nftables |
-| CVE-2026-143466 (IPV6_ADDRFORM, "Use-After-Rebirth") | `setsockopt(IPPROTO_IPV6, IPV6_ADDRFORM)`, for every user including root | nothing expected: the option has been obsolete since 1999 and the fixed kernels (6.1.194, 6.6.164, 6.12.121, 6.18.67, 7.3.8, 7.4) removed it, so software still using it fails the same way there | pa-ebpf |
-| CVE-2026-143204 (TCP socket role change, "Use-After-Rebirth") | a TCP socket switching between listener and connection. `connect()` on a socket that has listened is refused. `listen()` on a socket that has connected is refused too where the kernel runs the BPF LSM; elsewhere it cannot be refused: the calling process is killed and the listener receives no packets | software that reuses one socket for both roles. The fixed kernels refuse both changes too, with an error instead of a kill | pa-ebpf |
-| CVE-2026-53266 (ebtables SNAT) | loading the `ebt_snat` kernel module | adding an ebtables `snat` rule later; never applied while such a rule exists | modprobe |
+| Shield | Refuses | Covers (examples) | Why it should catch the next one | Can break | Enforced by |
+|---|---|---|---|---|---|
+| `kernel-socket-protocols` | switching a TCP socket to an upper-layer protocol (`TCP_ULP`: kernel TLS, ESP-in-TCP, any other) and every `SOL_TLS` option, for processes that are not root on the host | CVE-2026-145930 (Dirty Wrap), CVE-2026-46300 (Fragnesia), CVE-2025-39682, CVE-2023-0461 | these protocols put large, rarely used kernel code between a socket and the page cache, and bugs there keep recurring. Ordinary programs never ask for them | non-root software that turns on kernel TLS itself. nginx and HAProxy configured for it are exempted automatically, by their own service's cgroup only. TLS libraries fall back to userspace encryption | pa-ebpf |
+| `setuid-environment` | a setuid/setgid program started with a variable from `setuid_env` (`OUTPUT_CHARSET`, `GCONV_PATH`, `GLIBC_TUNABLES`, `LD_AUDIT`, `LOCPATH`, `NLSPATH`): killed before it runs | CVE-2026-136270, CVE-2023-4911 (Looney Tunables), CVE-2021-4034 (PwnKit), CVE-2010-3856 | glibc and the loader read these before the program's own code runs, and each has had its own secure-mode bug. sudo and su never need them | users who export one of these and then run sudo/su (they see "Killed") | pa-ebpf |
+| `page-cache-integrity` | a setuid program, or an account, sudo, PAM, cron or SSH file, that reads differently from what was recorded while nothing about it on disk changed. The poisoned copy is dropped from the page cache, and the setuid program that was just started is killed with what it started | CVE-2026-145930 (Dirty Wrap), CVE-2022-0847 (Dirty Pipe), CVE-2016-5195 (Dirty COW) | every page-cache write bug is a different path to the same result. This checks the result, so the path does not matter | nothing expected: real changes go through the filesystem and change timestamps | the daemon |
+| `socket-programs` | replacing or detaching a classic-BPF `SO_REUSEPORT` program while one is attached | CVE-2026-52910 | freeing a program that packets may still run is a lifetime race; the swap itself is refused | software that swaps such a program at runtime; a first attach and eBPF programs still work | pa-ebpf |
+| `socket-conversion` | `IPV6_ADDRFORM`, for every user including root | CVE-2026-143466 | a socket that changes family carries state into code written for the other family. This is the only option that does that | nothing expected: obsolete since 1999, removed by the fixed kernels | pa-ebpf |
+| `socket-roles` | a TCP socket switching between listener and connection | CVE-2026-143204 | listeners and connections live in different kernel tables, so any move between them can leave stale entries | software that reuses one socket for both roles (fixed kernels refuse it too) | pa-ebpf |
+| `ipv6-header-chains` | IPv6 fragments with an extension header before the Fragment header, and type 0 Routing Headers | CVE-2026-139281, CVE-2007-2242 | reassembly and firewall matching assume the usual header order, and chains that real traffic never uses are where that breaks | SRv6, Mobile IPv6, RPL fragmented traffic (`fragment_exempt_networks`) | nftables |
+| `kernel-modules` | loading the modules in `modules` (`ebt_snat`, `tls`, `dccp`, `sctp`, `rds`, `tipc`, `n_hdlc`) while they are not loaded, not built in and no other module needs them | CVE-2026-53266, CVE-2026-145930, CVE-2017-6074, CVE-2021-43267, CVE-2010-3904, CVE-2017-2636 | the kernel loads protocol modules when any user opens such a socket, which makes old, little used code reachable for everyone | setting up one of these protocols later: remove it from `modules` first | modprobe |
 
 ## Modes
 
@@ -37,7 +42,7 @@ mode = "auto"      # auto | count | block
 * `block`: block regardless of the daemon mode.
 
 Every hit is an event (sensor `shield`, alert kind `shield`, ATT&CK T1068 for the local ones), shown in
-`port-authority events`, the dashboard and `pa_shield_hits` in the metrics.
+`port-authority events`, the dashboard and `pa_shield_hits` in the metrics (label `shield` is the class id).
 
 ## Opting out
 
@@ -46,30 +51,41 @@ All of these take effect with `sudo port-authority reload`.
 ```toml
 [shields]
 enabled = false                                   # no shields at all
-disabled = ["CVE-2026-139281"]                    # turn single shields off
-count_only = ["CVE-2025-39682"]                   # keep reporting these, never block
-exempt_users = ["vpn", 1001]                      # the four process shields skip these users
+disabled = ["ipv6-header-chains"]                 # turn single shields off
+count_only = ["kernel-socket-protocols"]          # keep reporting these, never block
+exempt_users = ["vpn", 1001]                      # the agent shields skip these users
 exempt_cgroups = ["/system.slice/strongswan.service", "/machine.slice"]   # ... and these services/containers
 fragment_exempt_networks = ["2001:db8:5::/48"]    # IPv6 peers that may send such fragments
+setuid_env = ["OUTPUT_CHARSET", "GCONV_PATH", "GLIBC_TUNABLES", "LD_AUDIT", "LOCPATH", "NLSPATH"]
+modules = ["ebt_snat", "tls", "dccp", "sctp", "rds", "tipc", "n_hdlc"]
+ktls_auto_exempt = true                           # nginx/HAProxy with kernel TLS keep it (their service only)
+page_cache_interval = "1m"                        # "0": check only when a setuid program starts
 ```
+
+**Old CVE names still work.** `disabled = ["CVE-2026-139281"]` and the other CVE ids from 0.2.x are read as
+the class that covers them now (`ipv6-header-chains` in this case). A CVE id is accepted for any CVE a shield
+lists, so `count_only = ["CVE-2025-39682"]` means `kernel-socket-protocols`, which is wider than before.
 
 Which opt-out fits which setup:
 
 | Your setup | Opt-out |
 |---|---|
-| An IPsec gateway with TCP encapsulation in a rootless container | `exempt_cgroups` with that container's cgroup, or `disabled = ["CVE-2026-46300"]` |
+| nginx or HAProxy with kernel TLS (`ssl_conf_command Options KTLS;`, `ktls on`) | nothing to do: found in their configuration, and their own service cgroup is exempt. PHP-FPM and everything else stay covered |
+| Other software that turns on kernel TLS as a non-root user | `exempt_cgroups` with its service (better than `exempt_users`: a web shell in another service stays covered) |
+| An IPsec gateway with TCP encapsulation in a rootless container | `exempt_cgroups` with that container's cgroup |
 | A server that reloads a classic reuseport program at runtime | `exempt_cgroups` with its service, or `exempt_users` with its user |
-| nginx/HAProxy tuned for kernel-TLS receive offload | `exempt_users = ["www-data"]` (or accept the fallback: it only costs CPU) |
-| Old software that still converts IPv6 sockets with `IPV6_ADDRFORM` | `exempt_users` / `exempt_cgroups` for it; better, update it (`getsockopt(SO_DOMAIN)` replaces the read side) |
-| Software that listens and connects on the same TCP socket (rare; some peer-to-peer code) | `exempt_users` / `exempt_cgroups` for it, or `count_only = ["CVE-2026-143204"]`. Watch monitor mode first: it shows up as a `tcp_role` shield event |
-| Users who set `OUTPUT_CHARSET` for legacy terminals | `exempt_users`, or `disabled = ["CVE-2026-136270"]` once glibc is updated |
+| Old software that still converts IPv6 sockets with `IPV6_ADDRFORM` | `exempt_users` / `exempt_cgroups` for it; better, update it |
+| Software that listens and connects on the same TCP socket (rare) | `exempt_users` / `exempt_cgroups`, or `count_only = ["socket-roles"]` |
+| Users who export `GLIBC_TUNABLES` (or another listed variable) system-wide | remove it from `setuid_env`, or `exempt_users` |
 | SRv6, Mobile IPv6 or RPL traffic | `fragment_exempt_networks` with the peers' prefixes |
-| A bridge that uses ebtables MAC SNAT | nothing to do: the shield sees the module in use and does not apply |
+| A host that will run SCTP, TIPC, RDS or DCCP services, or kernel TLS outside nginx/HAProxy | remove those from `modules` before you set them up. Modules that are already in use are never blocked |
+| A bridge that uses ebtables MAC SNAT | nothing to do: the module is in use and is not blocked |
 
 Notes on exemptions:
 
 * `exempt_users` matches the real user id on the host. A "root" inside a user namespace is its
-  mapped host user, not root.
+  mapped host user, not root. Root inside a user namespace is never "root on the host" for
+  `kernel-socket-protocols`.
 * `exempt_cgroups` are paths below the unified (v2) cgroup mount, as shown in
   `systemctl status <unit>` (CGroup:) or `/proc/<pid>/cgroup`. Sub-cgroups are included; the list is
   refreshed every minute, so a service started later is picked up within a minute.
@@ -77,21 +93,25 @@ Notes on exemptions:
 
 ## What each shield needs
 
-* The four **pa-ebpf** shields need the agent (`install.sh --with-ebpf`, or a package that ships
+* The five **pa-ebpf** shields need the agent (`install.sh --with-ebpf`, or a package that ships
   `/usr/lib/port-authority/pa-ebpf`) and its systemd drop-in for the BPF capabilities. They do **not**
   need `[ebpf]` detection (with `[ebpf] enabled = false` the agent runs for the shields alone) and do **not** need the BPF
   LSM. Kernel: 5.8 or newer for the socket shields (unified cgroup hierarchy mounted), 5.17 or newer
-  for the `OUTPUT_CHARSET` shield. They exist only while the daemon runs.
+  for `setuid-environment`. They exist only while the daemon runs.
+* **page-cache-integrity** runs in the daemon. It checks setuid programs as they start through the runtime
+  monitor (`[runtime] enabled = true`, the default); without it, only every `page_cache_interval`. It uses the FIM
+  baseline (`[fim]`) as the older record where there is one, and otherwise what it saw at start.
 * The **nftables** shield needs `[firewall] enabled = true`. It sits at priority -450, before the
   kernel reassembles fragments. It does not cover Open vSwitch or bridge-family conntrack, which
   reassemble on their own path.
-* The **modprobe** shield writes one line to `/etc/modprobe.d/port-authority-shields.conf` (the only
-  file outside its own directories the sandboxed service may write). It persists while the daemon is
-  stopped, and is removed when the shield is turned off or the package is uninstalled. It only helps
-  when `ebt_snat` is a loadable module that is not loaded; `port-authority shields` says so otherwise.
-  This shield cannot count attempts, so in count mode it does nothing.
+* The **modprobe** shield writes `install <module> /bin/false` lines to `/etc/modprobe.d/port-authority-shields.conf`
+  (the only file outside its own directories the sandboxed service may write). It persists while the daemon is
+  stopped, and is removed when the shield is turned off or the package is uninstalled. It reads
+  `/lib/modules/<kernel>/modules.dep` and never blocks a module another module needs: on Ubuntu, for example,
+  `bonding` and `mlx5_core` need `tls`, so `tls` is left alone there and `kernel-socket-protocols` covers it.
+  It cannot count attempts, so in count mode it does nothing.
 
-In containers (Docker, the Kubernetes DaemonSet): the `OUTPUT_CHARSET` shield is host-wide; the socket
+In containers (Docker, the Kubernetes DaemonSet): `setuid-environment` is host-wide; the socket
 shields cover the cgroup tree the agent can see, so mount the host's `/sys/fs/cgroup`; and point
 `modprobe_file` at a mount of the host's `/etc/modprobe.d`.
 
@@ -100,23 +120,27 @@ shields cover the cgroup tree the agent can see, so mount the host's `/sys/fs/cg
 * The pa-ebpf shields: `agent/test/shields_live_test.py` runs the real agent on a real kernel and
   performs each refused operation (not an exploit): refused in block mode, allowed and reported in
   count mode, allowed for exempt users and cgroups, with neighbouring operations untouched. It passes
-  on Linux 6.18. Older kernels are untested.
-* The reasoning for each shield comes from the upstream fix: for CVE-2026-52910 the fix commit states
-  that only the replace/detach path frees the program early; for CVE-2026-139281 the vulnerable loop
-  only runs when an extension header precedes the Fragment header.
-* Not verified: no exploit was run against any shield. The fragment rule is syntax-checked by `nft`
-  but was not tested with packets (the test machine has no IPv6). The kernel-TLS fallback is how
-  OpenSSL is designed to behave, not something tested here. The modprobe shield uses the same
-  mechanism distributions recommend for blocking modules, and was tested against fixture files only.
+  on Linux 6.18 (29 Dec 2026): `TCP_ULP` "tls", "espintcp" and an unknown name refused for a non-root user and
+  from a user namespace, root keeps them, `TLS_TX` and `TLS_RX` refused for non-root, and a setuid program killed
+  for each of `OUTPUT_CHARSET`, `GLIBC_TUNABLES`, `GCONV_PATH` and `LD_AUDIT`, with look-alike names left alone.
+  Older kernels are untested.
+* page-cache-integrity: unit tests with a stand-in for the poisoned page cache (`tests/test_pagecache.py`), and
+  `posix_fadvise(DONTNEED)` on a real file. **Not tested against a real page-cache exploit.**
+* The reasoning for each class comes from the upstream fixes and the published write-ups of its members.
+* Not verified: no exploit was run against any shield. The fragment and RH0 rules are syntax-checked by `nft`
+  but were not tested with packets. The modprobe shield was tested against fixture files only.
 * The KERNEL column in `port-authority shields` compares the running kernel with the upstream fixed
-  versions. It is a hint: distribution kernels backport fixes without changing the version, and are
-  shown as "unknown".
+  versions of the covered CVEs whose fixes are listed. It is a hint: distribution kernels backport fixes
+  without changing the version, and are shown as "unknown".
 
 Not shielded, on purpose: CVE-2025-39964 (kernel crypto sockets: an attack looks like normal use, so
 only the whole feature could be blocked) and CVE-2026-99362 (NFS: restrict who can reach port 2049, or
 disable NFSv4.1/4.2, until patched).
 
-## CVE-2026-143204: what this shield does and does not do
+Related, outside `[shields]`: container launches that can reach the host ([containers.md](containers.md)),
+package install scripts that download code and coding agents (`[runtime]`, [protection.md](protection.md)).
+
+## socket-roles (CVE-2026-143204): what this shield does and does not do
 
 It is a **partial** block; a patched kernel is the fix.
 
@@ -125,24 +149,10 @@ It is a **partial** block; a patched kernel is the fix.
   the agent starts.
 - `connect()` after `listen()`: refused cleanly (EPERM).
 - `listen()` after `connect()`, kernel with the BPF LSM active: refused cleanly with EPERM from the
-  `socket_listen` hook, exactly like the fixed kernels. Nobody is killed. Check with
-  `cat /sys/kernel/security/lsm`: if `bpf` is not in the list, the kernel needs `CONFIG_BPF_LSM=y` and
-  `bpf` added to the `lsm=` boot parameter (which distributions do this by default varies; look, do not assume).
-  `port-authority shields` shows "active (listen() is refused, nobody is killed: BPF LSM)".
+  `socket_listen` hook, exactly like the fixed kernels. Nobody is killed.
 - `listen()` after `connect()`, no BPF LSM: there is no hook that can refuse it. The caller gets SIGKILL
-  and the socket is marked so that packets for it are dropped; a second process that still holds the
-  socket has a listener nobody can reach.
-- The LSM variant was compiled and vetted but **not run**: the build machine refused to load any BPF
-  program on the day it was written. CI job `ebpf-agent` runs the live shield test on a runner that can.
+  and the socket is marked so that packets for it are dropped.
 - **It turns itself off on fixed kernels.** The agent reads the kernel's own type information; if the fix is
   there (also when a distribution backported it), the state is `not needed` and nothing is attached.
-- Needs kernel 5.11 or later and a cgroup v2 hierarchy; otherwise the state is `unavailable`. The other
-  shields are not affected.
-- Not covered: sockets that already changed role before the agent started, and any way of reaching the
-  stale state that does not go through these two call sequences.
-
-Tested live: the refused `connect()`, the kill, events, count mode, exemptions, and that ordinary connections
-and same-role reuse (listen again after shutdown, connect again after a failure) are untouched. **Not tested:**
-the packet drop for a listener kept by a second process, and IPv6. The test machine's kernel already refuses
-the role change itself, so that `listen()` never succeeds there. Loopback throughput and connection rate with
-the shield on were within the noise of the test machine (2.7 against 2.7 to 2.9 GB/s).
+- Needs kernel 5.11 or later and a cgroup v2 hierarchy; otherwise the state is `unavailable`.
+- Not covered: sockets that already changed role before the agent started.

@@ -78,6 +78,9 @@ def find_binary(configured: str = "") -> Optional[str]:
     return shutil.which("pa-ebpf")
 
 
+RUNTIME_SOCKETS = ("docker.sock", "containerd.sock", "podman.sock", "crio.sock", "kubelet.sock")
+
+
 def path_class(path: str) -> str:
     """Generalise a path for learning: per-user and per-pid parts are masked."""
     path = _HOME_SSH.sub("/home/*/.ssh/", path)
@@ -562,6 +565,16 @@ class EbpfSensor:
             self._flag(info, (prog, "file", cls, write), score,
                        f"{'persistence' if persistent else 'sensitive file access'}: {info.describe()} {what} {path}, "
                        f"which {prog} never did while learning")
+        elif kind == "connect" and ev.get("unix"):
+            # only sockets under sensitive_paths reach here (the agent filters): container runtime APIs
+            path = str(ev.get("unix"))
+            if self._learned(prog, "dests", f"unix:{path}"):
+                return
+            runtime = path.endswith(RUNTIME_SOCKETS)
+            self._flag(info, (prog, "unix", path), max(cfg.persistence_score, 90) if runtime else cfg.file_score,
+                       f"privilege escalation: {info.describe()} connected to {path}"
+                       + (", the container runtime's API: whoever uses it can start a container with the host's "
+                          "root filesystem" if runtime else "") + f", which {prog} never did while learning")
         elif kind == "connect":
             dest = dest_class(ev.get("addr") or "", int(ev.get("port") or 0))
             if dest is None or self._learned(prog, "dests", dest):

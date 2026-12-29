@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Live test of the CVE shields on a real kernel (run as root):  sudo python3 shields_live_test.py ./pa-ebpf
+"""Live test of the attack-class shields on a real kernel (run as root):  sudo python3 shields_live_test.py ./pa-ebpf
 
 No exploit is run. Each check performs the single, harmless operation a shield refuses (for example
 "replace a classic reuseport program") and asserts it is refused in block mode, allowed in count mode,
@@ -63,6 +63,16 @@ def tls_rx():
     finally:
         c.close()
         srv.close()
+
+
+def fnv1a(name):
+    h = 2166136261
+    for b in name.encode():
+        h = ((h ^ b) * 16777619) & 0xFFFFFFFF
+    return h
+
+
+SETUID_ENV = ["OUTPUT_CHARSET", "GCONV_PATH", "GLIBC_TUNABLES", "LD_AUDIT", "LD_PRELOAD"]
 
 
 def addrform():
@@ -254,8 +264,9 @@ def main():
     threading.Thread(target=reader, daemon=True).start()
 
     def configure(mode, uids=(), cgroups=()):
-        agent.stdin.write(json.dumps({"op": "shields", "modes": {n: mode for n in ("reuseport", "espintcp", "ktls_rx", "charset", "addrform", "tcp_role")},
-                                      "uids": list(uids), "cgroups": list(cgroups)}) + "\n")
+        agent.stdin.write(json.dumps({"op": "shields", "modes": {n: mode for n in (
+            "socket_programs", "kernel_ulp", "setuid_env", "socket_conversion", "socket_roles")},
+            "uids": list(uids), "cgroups": list(cgroups), "env": [fnv1a(n) for n in SETUID_ENV]}) + "\n")
         agent.stdin.flush()
         time.sleep(0.3)
 
@@ -282,24 +293,30 @@ def main():
             check("replacing it is refused (CVE-2026-52910)", r[1] == "EPERM", r)
             check("detaching it is refused", r[2] == "EPERM", r)
             ev = drain()
-            check("reported as blocked reuseport events", [e["shield"] for e in ev] == ["reuseport"] * 2
+            check("reported as blocked socket_programs events", [e["shield"] for e in ev] == ["socket_programs"] * 2
                   and all(e["blocked"] and e["uid"] == NOBODY for e in ev), ev)
             base = ulp(b"nosuch")
             inside = in_child(lambda: ulp(b"espintcp"), userns=True)
             if inside == "no-userns":
                 print("  skip  user namespaces not available: ESP-in-TCP check skipped")
             else:
-                check("ESP-in-TCP from a user namespace is refused (CVE-2026-46300)", inside == "EPERM", inside)
+                check("ESP-in-TCP from a user namespace is refused (kernel socket protocols: CVE-2026-46300)",
+                      inside == "EPERM", inside)
                 ev = drain()
-                check("reported with the namespace level", len(ev) == 1 and ev[0]["shield"] == "espintcp"
+                check("reported with the namespace level", len(ev) == 1 and ev[0]["shield"] == "kernel_ulp"
                       and ev[0]["userns_level"] >= 1, ev)
-            check("ESP-in-TCP on the host is not touched", ulp(b"espintcp") != "EPERM" or base == "EPERM")
-            check("other TCP_ULP names are not touched", in_child(lambda: ulp(b"nosuch"), uid=NOBODY) == base)
+            for name in (b"tls", b"espintcp", b"nosuch"):
+                r = in_child(lambda: ulp(name), uid=NOBODY)
+                check(f"TCP_ULP {name.decode()!r} by a non-root user is refused (Dirty Wrap needs 'tls')", r == "EPERM", r)
+            check("root on the host keeps TCP_ULP", ulp(b"espintcp") != "EPERM" and ulp(b"nosuch") == base)
+            ev = drain()
+            check("reported as blocked kernel_ulp events", [e["shield"] for e in ev] == ["kernel_ulp"] * 3
+                  and all(e["blocked"] and e["uid"] == NOBODY for e in ev), ev)
             fam, r = in_child(addrform, uid=NOBODY)
             check(f"IPV6_ADDRFORM is refused (CVE-2026-143466, {fam} socket)", r == "EPERM", r)
             check("for root too, as on a fixed kernel", addrform()[1] == "EPERM")
             ev = drain()
-            check("reported as blocked addrform events", [e["shield"] for e in ev] == ["addrform"] * 2
+            check("reported as blocked socket_conversion events", [e["shield"] for e in ev] == ["socket_conversion"] * 2
                   and all(e["blocked"] for e in ev), ev)
             check("other IPv6 options are not touched", in_child(lambda: addrform_other(), uid=NOBODY) != "EPERM")
             if role_ok:
@@ -309,11 +326,15 @@ def main():
                 if listen_lsm:
                     check("listen() on a socket that has connected is refused (BPF LSM)",
                           r is not None and r[1] == "EPERM", r)
+                elif kernel_fixed:
+                    # the fixed kernel refuses this listen() before the state tracepoint runs
+                    check("listen() on a socket that has connected: the fixed kernel refuses it", r == kernel_role[1], r)
                 else:
                     check("listen() on a socket that has connected: the caller is killed", r is None, r)
                 ev = drain()
-                check("both reported as blocked tcp_role events", [(e["shield"], e["blocked"]) for e in ev]
-                      == [("tcp_role", True)] * 2 and ev[0]["userns_level"] == 0, ev)
+                want = 1 if kernel_fixed and not listen_lsm else 2
+                check(f"{want} reported as blocked socket_roles events", [(e["shield"], e["blocked"]) for e in ev]
+                      == [("socket_roles", True)] * want and ev[0]["userns_level"] == 0, ev)
                 r = in_child(role_same_role, uid=NOBODY)
                 check("same-role reuse and ordinary connections are untouched", r == ["accepted", "ECONNREFUSED",
                                                                                       "accepted", "accepted"], r)
@@ -327,9 +348,10 @@ def main():
                     print("  skip  silencing a role-changed listener: the listen() itself is refused here"
                           + (" (BPF LSM)" if listen_lsm else " (fixed kernel)"))
             rx, tx = in_child(tls_rx, uid=NOBODY)
-            check("kernel-TLS receive offload by a non-root user is refused (CVE-2025-39682)", rx == "EPERM", rx)
-            check("kernel-TLS transmit offload is not touched", tx != "EPERM", tx)
-            check("root keeps kernel-TLS receive offload", tls_rx()[0] != "EPERM")
+            check("kernel-TLS receive options by a non-root user are refused (CVE-2025-39682)", rx == "EPERM", rx)
+            check("kernel-TLS transmit options too (CVE-2026-145930 Dirty Wrap)", tx == "EPERM", tx)
+            rx, tx = tls_rx()
+            check("root keeps both", rx != "EPERM" and tx != "EPERM", (rx, tx))
             drain()
             check("ordinary socket options still work", err_of(
                 lambda: socket.socket().setsockopt(socket.SOL_SOCKET, socket.SO_REUSEADDR, 1)) == "accepted")
@@ -349,7 +371,7 @@ def main():
                 r = in_child(role_listen_after_connect, uid=NOBODY)
                 check("and nobody is killed", r == kernel_role[1], r)
                 ev = drain()
-                check("but both are reported", [(e["shield"], e["blocked"]) for e in ev] == [("tcp_role", False)] * 2, ev)
+                check("but reported", [(e["shield"], e["blocked"]) for e in ev] == [("socket_roles", False)] * want, ev)
 
             print("exemptions:")
             configure(2, uids=[NOBODY])
@@ -371,18 +393,20 @@ def main():
             print("setuid environment shield:")
             configure(2)
             check("setuid program with a clean environment runs", setuid_run({}) == 0)
-            check("setuid program with OUTPUT_CHARSET is killed before it runs (CVE-2026-136270)",
-                  setuid_run({"OUTPUT_CHARSET": "ISO-2022-JP"}) == -9)
+            for var, val in (("OUTPUT_CHARSET", "ISO-2022-JP"), ("GLIBC_TUNABLES", "glibc.malloc.mxfast=0"),
+                             ("GCONV_PATH", "/tmp/x"), ("LD_AUDIT", "/tmp/x.so")):
+                check(f"setuid program with {var} is killed before it runs", setuid_run({var: val}) == -9)
             big = {f"V{i}": "x" * 20 for i in range(3000)}
             big["BIG"] = "y" * 100000
             check("found behind 3000 other variables and a 100 KB one", setuid_run({**big, "OUTPUT_CHARSET": "UTF-7"}) == -9)
             check("the same large environment without it runs", setuid_run(big) == 0)
-            check("look-alike names are ignored", setuid_run({"FOO": "OUTPUT_CHARSET=x", "XOUTPUT_CHARSET": "y"}) == 0)
+            check("look-alike names are ignored", setuid_run({"FOO": "OUTPUT_CHARSET=x", "XOUTPUT_CHARSET": "y",
+                                                              "GCONV_PATHX": "z", "LANG": "C.UTF-8"}) == 0)
             check("ordinary programs with OUTPUT_CHARSET are not touched",
                   subprocess.run(["true"], env={"OUTPUT_CHARSET": "UTF-7", "PATH": "/usr/bin:/bin"}).returncode == 0)
             ev = drain()
-            check("reported as blocked charset events", len(ev) == 2 and all(e["shield"] == "charset" and e["blocked"]
-                                                                             for e in ev), ev)
+            check("reported as blocked setuid_env events", len(ev) == 5 and all(e["shield"] == "setuid_env" and e["blocked"]
+                                                                                for e in ev), ev)
             configure(1)
             check("count mode does not kill", setuid_run({"OUTPUT_CHARSET": "UTF-7"}) == 0)
             check("but reports", [e["blocked"] for e in drain()] == [False])

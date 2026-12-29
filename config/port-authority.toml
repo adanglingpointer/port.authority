@@ -788,19 +788,33 @@ aws_ipset_v4 = ""              # "NAME/ID"
 aws_ipset_v6 = ""
 webhook_url = ""
 
-# CVE shields: narrow blocks for specific known vulnerabilities until you can patch. docs/shields.md
+# Shields: blocks for whole classes of attack (each covers a family of bugs, the known CVEs and their
+# relatives), until and after you patch. docs/shields.md
 #   port-authority shields            what is active on this host
-#   port-authority shields --explain  what each one refuses, what it can break, how to opt out
-# The six process and socket shields need the pa-ebpf agent (install.sh --with-ebpf); they work without [ebpf] enabled.
+#   port-authority shields --explain  what each refuses, which CVEs it covers, what it can break, how to opt out
+# The five process and socket shields need the pa-ebpf agent (install.sh --with-ebpf); they work without [ebpf] enabled.
 [shields]
 enabled = true                 # false = no shields at all
 mode = "auto"                  # auto: block in enforce mode, only count in monitor mode | count | block
-disabled = []                  # opt out per shield, e.g. ["CVE-2026-139281", "CVE-2025-39682"]
+disabled = []                  # opt out per shield, e.g. ["ipv6-header-chains"] (0.2.x CVE ids still work)
 count_only = []                # report these but never block
 exempt_users = []              # the process shields skip these users, e.g. ["vpn", 1001]
 exempt_cgroups = []            # ... and these services/containers, e.g. ["/system.slice/strongswan.service"]
 fragment_exempt_networks = []  # IPv6 peers that send fragments with routing/options headers (SRv6, Mobile IPv6)
 modprobe_file = "/etc/modprobe.d/port-authority-shields.conf"
+setuid_env = ["OUTPUT_CHARSET", "GCONV_PATH", "GLIBC_TUNABLES", "LD_AUDIT", "LOCPATH", "NLSPATH"]
+modules = ["ebt_snat", "tls", "dccp", "sctp", "rds", "tipc", "n_hdlc"]   # blocked only while unused and not needed
+ktls_auto_exempt = true        # nginx/HAProxy configured for kernel TLS keep it (their own service only)
+page_cache_interval = "1m"     # setuid programs and account files are also checked whenever a setuid program starts
+
+# Containers started able to take over the host (privileged, host mounts, the Docker socket...). docs/containers.md
+[containers]
+enabled = true
+sockets = ["/var/run/docker.sock", "/run/docker.sock", "/run/podman/podman.sock"]
+action = "block"               # block: pause the container in enforce mode | alert
+block_score = 90
+learn_period = "24h"
+allowed_images = []            # e.g. ["portainer/portainer-ce"]
 
 # What port.authority may do on its own, with a ledger and an undo for every action. docs/autonomy.md
 #   manual      nothing new happens on its own (default)
