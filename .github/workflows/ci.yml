@@ -15,7 +15,7 @@ jobs:
       contents: read
       pull-requests: read
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
         with:
           fetch-depth: 0
       - name: No Claude session links in commit messages or the PR description
@@ -48,7 +48,7 @@ jobs:
   lint:
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
       - uses: actions/setup-python@v7
         with:
           python-version: "3.12"
@@ -86,7 +86,7 @@ jobs:
       matrix:
         python: ["3.9", "3.10", "3.11", "3.12", "3.13", "3.14"]
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
       - uses: actions/setup-python@v7
         with:
           python-version: ${{ matrix.python }}
@@ -139,7 +139,7 @@ jobs:
           - archlinux:latest
           - alpine:3.20
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
       - name: Install and test in ${{ matrix.image }}
         run: |
           docker run --rm -v "$PWD:/src:ro" "${{ matrix.image }}" sh -euc '
@@ -158,7 +158,7 @@ jobs:
     # Builds pa-ebpf and runs real attack techniques against it on the runner's kernel
     runs-on: ubuntu-24.04
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
       - uses: actions/setup-go@v7
         with:
           go-version: "1.22"
@@ -203,7 +203,7 @@ jobs:
   docker-build:
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
       - name: Build image
         run: docker build -f packaging/docker/Dockerfile -t port-authority:ci .
       - name: Smoke test
@@ -219,7 +219,7 @@ jobs:
     name: Real systemd (install, drop-ins, restart, uninstall)
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
       - name: Install with the optional drop-ins and start
         run: sudo scripts/install.sh --admin "$USER" --start --with-host-defense --with-integrity --with-hotpatch --with-outbound-attribution
       - name: The service is up and answers
@@ -260,7 +260,7 @@ jobs:
     name: Real CrowdSec Local API (bouncer follows decisions)
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
       - run: sudo apt-get update -qq && sudo apt-get install -y -qq crowdsec
       - name: Bouncer against a private LAPI (ran locally against CrowdSec 1.4.6)
         run: sudo python3 tests/live/crowdsec_live.py
@@ -269,7 +269,7 @@ jobs:
     name: "Real Kubernetes (kind): DaemonSet starts, policy applies, pod logs are read"
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
       - name: The pod's conditions without a cluster (read-only root, the manifest's capabilities and command line)
         run: |
           sudo apt-get update -qq && sudo apt-get install -y -qq nftables python3-yaml python3-venv python3-pip
@@ -311,7 +311,7 @@ jobs:
     name: Real Wazuh manager (wazuh-logtest fires our rules)
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
       - name: Start a Wazuh manager with our rules
         run: |
           # no bind mount under /var/ossec/etc: the image fills that directory on first start only when it is
