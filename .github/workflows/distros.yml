@@ -62,7 +62,7 @@ jobs:
           - alpine:3.22
           - alpine:latest
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
       - name: Install, test and probe in ${{ matrix.image }}
         run: |
           docker run --rm --privileged -v "$PWD:/src:ro" "${{ matrix.image }}" sh -euc '
@@ -113,7 +113,7 @@ jobs:
           - { image: "alpine:latest", kind: apk }
           - { image: "archlinux:latest", kind: archlinux }
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
       - uses: actions/setup-python@v7
         with:
           python-version: "3.12"
